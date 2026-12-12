@@ -320,7 +320,9 @@ async def test_clearing_without_mqtt_does_nothing(hass: HomeAssistant) -> None:
 # ---------------------------------------------------------------------------
 
 COMMANDS = {**ON, "mqtt_commands": True}
-BATTERY = {**COMMANDS, "mqtt_battery_commands": True}
+BATTERY_NO_SECRET = {**COMMANDS, "mqtt_battery_commands": True}
+BATTERY = {**BATTERY_NO_SECRET, "mqtt_secret": "s3cret"}
+TOKEN = {"token": "s3cret"}
 
 
 async def _command(hass: HomeAssistant, mqtt_mock, action: str, payload: Any, retain: bool = False
@@ -370,22 +372,46 @@ async def test_battery_commands_need_their_own_switch(hass: HomeAssistant, fake_
 
 
 async def test_battery_commands(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:
-    await _setup(hass, BATTERY)
-    result = await _command(hass, mqtt_mock, "dispatch", {"power_watts": 1000, "duration_seconds": 60})
+    entry = await _setup(hass, BATTERY)
+    result = await _command(hass, mqtt_mock, "dispatch", {"power_watts": 1000, "duration_seconds": 60, **TOKEN})
     assert result["ok"] is True
     assert _local(fake_powerwall).dispatches
-    assert (await _command(hass, mqtt_mock, "resume", {}))["ok"] is True
-    result = await _command(hass, mqtt_mock, "freeze", {"direction": "charge_only", "duration_seconds": 60})
+    assert (await _command(hass, mqtt_mock, "resume", TOKEN))["ok"] is True
+    result = await _command(hass, mqtt_mock, "freeze", {"direction": "charge_only", "duration_seconds": 60, **TOKEN})
     assert result["ok"] is True
-    assert (await _command(hass, mqtt_mock, "resume", {}))["ok"] is True
+    assert (await _command(hass, mqtt_mock, "resume", TOKEN))["ok"] is True
     # The action's own limits apply.
-    result = await _command(hass, mqtt_mock, "dispatch", {"power_watts": 99999, "duration_seconds": 60})
+    result = await _command(hass, mqtt_mock, "dispatch", {"power_watts": 99999, "duration_seconds": 60, **TOKEN})
     assert result["error"] == "invalid_arguments"
-    result = await _command(hass, mqtt_mock, "start_max_backup", {"duration_minutes": 60})
+    result = await _command(hass, mqtt_mock, "start_max_backup", {"duration_minutes": 60, **TOKEN})
     assert result["ok"] is True
-    assert (await _command(hass, mqtt_mock, "cancel_max_backup", ""))["ok"] is True
+    assert (await _command(hass, mqtt_mock, "cancel_max_backup", TOKEN))["ok"] is True
     # Going off-grid isn't offered over MQTT.
-    assert (await _command(hass, mqtt_mock, "go_off_grid", {"confirm": True}))["error"] == "unknown_action"
+    assert (await _command(hass, mqtt_mock, "go_off_grid", {"confirm": True, **TOKEN}))["error"] == "unknown_action"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"mqtt_battery_secret_{entry.entry_id}") is None
+
+
+async def test_battery_commands_need_a_secret(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:
+    """Turned on without a secret (set up before one was required): battery
+    commands are refused, with a repair; setting commands still work."""
+    entry = await _setup(hass, BATTERY_NO_SECRET)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"mqtt_battery_secret_{entry.entry_id}")
+    assert issue is not None and issue.translation_key == "mqtt_battery_secret"
+    result = await _command(hass, mqtt_mock, "dispatch", {"power_watts": 1000, "duration_seconds": 60})
+    assert result["ok"] is False and result["error"] == "secret_required"
+    assert _local(fake_powerwall).dispatches == []
+    assert (await _command(hass, mqtt_mock, "set_mode", {"mode": "backup"}))["ok"] is True
+    # Fixed with a secret: the repair goes.
+    hass.config_entries.async_update_entry(entry, options=BATTERY)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"mqtt_battery_secret_{entry.entry_id}") is None
+    hass.config_entries.async_update_entry(entry, options=BATTERY_NO_SECRET)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"mqtt_battery_secret_{entry.entry_id}") is not None
+    # Removing the entry removes the repair too.
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"mqtt_battery_secret_{entry.entry_id}") is None
 
 
 async def test_a_refused_command_says_why(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:
@@ -409,7 +435,7 @@ async def test_command_secret(hass: HomeAssistant, fake_powerwall, mqtt_mock) ->
 
 
 async def test_bad_commands(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:
-    await _setup(hass, BATTERY)
+    await _setup(hass, BATTERY_NO_SECRET)
     # Retained: never run (it would run again at every restart).
     result = await _command(hass, mqtt_mock, "set_mode", {"mode": "backup"}, retain=True)
     assert result["error"] == "retained"
@@ -446,9 +472,21 @@ async def test_options_commands_and_secret(hass: HomeAssistant, fake_powerwall, 
     result = await _mqtt_step(hass, entry)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {
         "mqtt_publish": True, "mqtt_base_topic": BASE, "mqtt_commands": True, "mqtt_battery_commands": True,
-        "mqtt_secret": ""})
+        "mqtt_secret": " s3cret "})
     await hass.async_block_till_done()
     assert entry.options["mqtt_commands"] and entry.options["mqtt_battery_commands"]
+    # Battery control needs the secret: it can't be cleared while it's on.
+    result = await _mqtt_step(hass, entry)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "mqtt_publish": True, "mqtt_base_topic": BASE, "mqtt_commands": True, "mqtt_battery_commands": True,
+        "mqtt_secret": " "})
+    assert result["type"] == "form" and result["errors"] == {"mqtt_secret": "secret_required"}
+    assert entry.options["mqtt_secret"] == "s3cret"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "mqtt_publish": True, "mqtt_base_topic": BASE, "mqtt_commands": True, "mqtt_battery_commands": False,
+        "mqtt_secret": ""})
+    await hass.async_block_till_done()
+    assert entry.options["mqtt_commands"] and not entry.options["mqtt_battery_commands"]
     assert "mqtt_secret" not in entry.options
 
 

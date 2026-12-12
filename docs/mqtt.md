@@ -59,7 +59,7 @@ Nothing in the topics or payloads identifies your Powerwall or network: no gatew
 Off by default, with two switches in **Configure → MQTT** (publishing must be on too):
 
 - **Accept setting commands**: `set_mode`, `set_reserve`, `set_grid_charging`, `set_grid_export`.
-- **Accept battery control commands** (only with setting commands on): `dispatch`, `freeze`, `charge_to`, `discharge_to`, `resume`, `start_max_backup`, `cancel_max_backup`. Read [Safety](safety.md) first.
+- **Accept battery control commands** (only with setting commands on, and a **Command secret**): `dispatch`, `freeze`, `charge_to`, `discharge_to`, `resume`, `start_max_backup`, `cancel_max_backup`. Read [Safety](safety.md) first.
 
 Publish a JSON object to `<base>/cmd/<command>`. Each runs the same code as the entity or [action](actions.md) it stands for, so every check and limit applies (largest dispatch power, discharges stop at the backup reserve, a battery level that's too old stops a dispatch, settings need the signed connection or a cloud backup). Going off-grid and site limits aren't offered over MQTT.
 
@@ -75,16 +75,16 @@ Publish a JSON object to `<base>/cmd/<command>`. Each runs the same code as the 
 | `resume`, `cancel_max_backup` | none |
 | `start_max_backup` | `duration_minutes` |
 
-Optional in every command: `id` (sent back in the answer) and `token` (see below). The answer goes to `<base>/cmd/result` (not retained):
+Optional in every command: `id` (sent back in the answer) and `token` (see below; needed with a secret, so always for battery control). The answer goes to `<base>/cmd/result` (not retained):
 
 ```json
 {"id": "a1", "action": "set_reserve", "ok": false, "error": "invalid_arguments",
  "message": "value must be at most 100 for dictionary value @ data['percent']", "schema": 1, "ts": "…"}
 ```
 
-`error` is `null` when it worked; otherwise `invalid_json`, `unknown_action`, `not_enabled`, `unauthorized`, `retained`, `invalid_arguments`, or the reason the integration gives (for example `settings_need_control`).
+`error` is `null` when it worked; otherwise `invalid_json`, `unknown_action`, `not_enabled`, `unauthorized`, `secret_required` (a battery control command with no secret set), `retained`, `invalid_arguments`, or the reason the integration gives (for example `settings_need_control`).
 
-**Who can send them:** anyone who can publish to your broker. Limit that with the broker's access rules (for example only your Home Assistant and your automation user may publish to `<base>/cmd/#`), and set a **Command secret**: then a command runs only with `"token": "<secret>"`. A retained command is never run: it would run again at every restart.
+**Who can send them:** anyone who can publish to your broker. Limit that with the broker's access rules (for example only your Home Assistant and your automation user may publish to `<base>/cmd/#`), and set a **Command secret**: then a command runs only with `"token": "<secret>"`. Battery control commands need the secret: without one they are refused (`secret_required`), with a repair. The token travels in the command as it is, so anything that can read `<base>/cmd/#` sees it: let only the same users read those topics, and use TLS to the broker if it's not on the same machine. A retained command is never run: it would run again at every restart.
 
 Example, from the command line:
 ```bash

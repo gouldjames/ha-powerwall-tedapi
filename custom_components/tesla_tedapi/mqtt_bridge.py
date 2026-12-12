@@ -104,7 +104,6 @@ RETRY_SECONDS = 300
 def issue_id(entry_id: str) -> str:
     return f"mqtt_unavailable_{entry_id}"
 
-
 def base_topic(entry: TedapiConfigEntry) -> str:
     return entry.options.get(CONF_MQTT_BASE_TOPIC) or DEFAULT_MQTT_BASE_TOPIC
 
@@ -330,6 +329,10 @@ class MqttBridge:
             error = "unknown_action"
         elif action in BATTERY_COMMANDS and not self.battery_commands:
             error = "not_enabled"
+        elif action in BATTERY_COMMANDS and not self._secret:
+            # Battery control only with a secret: without one, anything that
+            # can publish to the broker could drain or charge the battery.
+            error = "secret_required"
         else:
             params = {key: value for key, value in body.items() if key not in ("id", "token")}
             try:

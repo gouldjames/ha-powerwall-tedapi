@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Basistopic",
           "mqtt_commands": "Instellingscommando's accepteren",
           "mqtt_battery_commands": "Commando's voor batterijbesturing accepteren",
-          "mqtt_secret": "Commandogeheim (optioneel)"
+          "mqtt_secret": "Commandogeheim"
         },
         "data_description": {
           "mqtt_base_topic": "Berichten gaan naar `basis/power`, /battery, /energy, /settings, /status en /event/…. Letters, cijfers, _ en -, gescheiden door /. Elke Powerwall heeft een eigen nodig.",
-          "mqtt_commands": "Bedrijfsmodus, back-upreserve, laden van het net en teruglevering, via `basis/cmd/…`, met dezelfde controles als de entiteiten. Vraagt publiceren aan. Iedereen die naar je broker kan publiceren kan ze gebruiken: beperk dat met de toegangsregels van de broker, of stel een geheim in.",
+          "mqtt_commands": "Bedrijfsmodus, back-upreserve, laden van het net en teruglevering, via `basis/cmd/…`, met dezelfde controles als de entiteiten. Vraagt publiceren aan. Iedereen die naar je broker kan publiceren kan ze gebruiken: beperk dat met de toegangsregels van de broker, en stel een geheim in.",
           "mqtt_battery_commands": "Batterijsturing, laden en ontladen tot een niveau, hervatten en maximale back-up, met alle grenzen van de acties. Alleen met instellingscommando's aan. Lees eerst Veiligheid.",
-          "mqtt_secret": "Indien ingesteld, wordt een commando alleen uitgevoerd als het veld token overeenkomt."
+          "mqtt_secret": "Een commando wordt alleen uitgevoerd als het veld token overeenkomt. Verplicht voor commando's voor batterijbesturing. Alles wat de commando-topics kan lezen ziet het: beperk het lezen ervan ook met de toegangsregels van de broker."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla heeft die refresh-token niet geaccepteerd. Hij is misschien verlopen of door een andere app gebruikt: haal een nieuwe op in je token-app. De aanmeldlink is niet veranderd.",
       "invalid_callback": "Dat is geen aanmeldadres van de link hierboven. Plak het volledige adres `tesla://auth/callback?code=…` van deze link (een oudere link werkt niet meer), of een refresh-token. De link is niet veranderd.",
       "invalid_base_topic": "Gebruik letters, cijfers, _ en -, gescheiden door / (geen spaties, + of #, en geen / aan begin of eind).",
-      "base_topic_in_use": "Een andere Powerwall publiceert al onder deze basistopic."
+      "base_topic_in_use": "Een andere Powerwall publiceert al onder deze basistopic.",
+      "secret_required": "Commando's voor batterijbesturing hebben een commandogeheim nodig."
     },
     "abort": {
       "no_sites": "Er is geen Powerwall gevonden op dit Tesla-account. Log in met het Tesla-account dat eigenaar is van de Powerwall (het account dat hem in de Tesla-app toont).",
@@ -1484,6 +1485,10 @@
     "wrong_gateway": {
       "title": "Op het adres van {name} antwoordt een andere Powerwall",
       "description": "De gateway op het adres dat voor {name} is ingesteld is een andere Powerwall (de ID komt niet overeen), bijvoorbeeld nadat de router het adres aan een ander apparaat gaf. Er wordt niets van gelezen of naartoe gestuurd. Stel het juiste adres in onder **Opnieuw configureren** (een vast adres of DHCP-reservering voor de gateway voorkomt dit). Deze melding verdwijnt zodra de eigen gateway van {name} daar weer antwoordt."
+    },
+    "mqtt_battery_secret": {
+      "title": "MQTT-batterijcommando's hebben een geheim nodig",
+      "description": "Commando's voor batterijbesturing via MQTT staan aan voor {name}, maar er is geen commandogeheim ingesteld, dus ze worden geweigerd (`secret_required`): iedereen die naar de broker kan publiceren zou de batterij kunnen ontladen of laden. Stel een commandogeheim in bij de opties van de integratie (**Configureren → MQTT**) en stuur het mee als `token`, of zet de commando's voor batterijbesturing uit. Instellingscommando's werken nog wel."
     }
   },
   "selector": {

@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Sujet de base",
           "mqtt_commands": "Accepter les commandes de réglages",
           "mqtt_battery_commands": "Accepter les commandes de pilotage de la batterie",
-          "mqtt_secret": "Secret des commandes (facultatif)"
+          "mqtt_secret": "Secret des commandes"
         },
         "data_description": {
           "mqtt_base_topic": "Les messages vont vers `base/power`, /battery, /energy, /settings, /status et /event/…. Lettres, chiffres, _ et -, séparés par /. Chaque Powerwall a besoin du sien.",
-          "mqtt_commands": "Mode de fonctionnement, réserve de secours, charge depuis le réseau et export, depuis `base/cmd/…`, avec les mêmes contrôles que les entités. Nécessite la publication activée. Quiconque peut publier sur votre broker peut les utiliser : restreignez-le avec les règles d'accès du broker, ou définissez un secret.",
+          "mqtt_commands": "Mode de fonctionnement, réserve de secours, charge depuis le réseau et export, depuis `base/cmd/…`, avec les mêmes contrôles que les entités. Nécessite la publication activée. Quiconque peut publier sur votre broker peut les utiliser : restreignez-le avec les règles d'accès du broker, et définissez un secret.",
           "mqtt_battery_commands": "Pilotage de la batterie, charger et décharger jusqu'à un niveau, reprendre, et secours maximal, avec toutes les limites des actions. Seulement avec les commandes de réglages activées. Lisez Sécurité d'abord.",
-          "mqtt_secret": "S'il est défini, une commande ne s'exécute que si son champ token correspond."
+          "mqtt_secret": "Une commande ne s'exécute que si son champ token correspond. Obligatoire pour les commandes de pilotage de la batterie. Tout ce qui peut lire les topics de commande le voit : restreignez aussi leur lecture avec les règles d'accès du broker."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla n'a pas accepté ce jeton d'actualisation. Il a peut-être expiré ou été utilisé par une autre application : obtenez-en un nouveau dans votre application de jetons. Le lien de connexion n'a pas changé.",
       "invalid_callback": "Ce n'est pas une adresse de connexion issue du lien ci-dessus. Collez l'adresse complète `tesla://auth/callback?code=…` de ce lien (un lien plus ancien ne fonctionne plus), ou un jeton d'actualisation. Le lien n'a pas changé.",
       "invalid_base_topic": "Utilisez des lettres, chiffres, _ et -, séparés par / (sans espaces, + ni #, ni / au début ou à la fin).",
-      "base_topic_in_use": "Une autre Powerwall publie déjà sous ce sujet de base."
+      "base_topic_in_use": "Une autre Powerwall publie déjà sous ce sujet de base.",
+      "secret_required": "Les commandes de pilotage de la batterie nécessitent un secret des commandes."
     },
     "abort": {
       "no_sites": "Aucune Powerwall n'a été trouvée sur ce compte Tesla. Connectez-vous avec le compte Tesla propriétaire de la Powerwall (celui qui l'affiche dans l'application Tesla).",
@@ -1484,6 +1485,10 @@
     "wrong_gateway": {
       "title": "Une autre Powerwall répond à l'adresse de {name}",
       "description": "La passerelle à l'adresse définie pour {name} est une autre Powerwall (son identifiant ne correspond pas), par exemple après que le routeur a donné l'adresse à un autre appareil. Rien n'est lu depuis elle ni envoyé vers elle. Indiquez la bonne adresse dans **Reconfigurer** (une adresse fixe ou une réservation DHCP pour la passerelle l'évite). Cet avis disparaît dès que la passerelle de {name} y répond à nouveau."
+    },
+    "mqtt_battery_secret": {
+      "title": "Les commandes de batterie MQTT nécessitent un secret",
+      "description": "Les commandes de pilotage de la batterie par MQTT sont activées pour {name}, mais aucun secret des commandes n'est défini, elles sont donc refusées (`secret_required`) : quiconque pourrait publier sur le broker pourrait décharger ou charger la batterie. Définissez un secret des commandes dans les options de l'intégration (**Configurer → MQTT**) et envoyez-le comme `token`, ou désactivez les commandes de pilotage de la batterie. Les commandes de réglages fonctionnent toujours."
     }
   },
   "selector": {

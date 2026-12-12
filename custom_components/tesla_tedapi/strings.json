@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Base topic",
           "mqtt_commands": "Accept setting commands",
           "mqtt_battery_commands": "Accept battery control commands",
-          "mqtt_secret": "Command secret (optional)"
+          "mqtt_secret": "Command secret"
         },
         "data_description": {
           "mqtt_base_topic": "Messages go to `base/power`, /battery, /energy, /settings, /status and /event/…. Letters, digits, _ and -, separated by /. Each Powerwall needs its own.",
-          "mqtt_commands": "Operation mode, backup reserve, grid charging and grid export, from `base/cmd/…`, with the same checks as the entities. Needs publishing on. Anyone who can publish to your broker can use them: restrict it with the broker's access rules, or set a secret.",
+          "mqtt_commands": "Operation mode, backup reserve, grid charging and grid export, from `base/cmd/…`, with the same checks as the entities. Needs publishing on. Anyone who can publish to your broker can use them: restrict it with the broker's access rules, and set a secret.",
           "mqtt_battery_commands": "Battery dispatch, charge to and discharge to a level, resume, and max backup, with every limit of the actions. Only with setting commands on. Read Safety first.",
-          "mqtt_secret": "When set, a command runs only if its token field matches."
+          "mqtt_secret": "A command runs only if its token field matches. Required for battery control commands. Anything that can read the command topics sees it: restrict reading them with the broker's access rules too."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla did not accept that refresh token. It may have expired or been used by another app: get a new one from your token app. The sign-in link has not changed.",
       "invalid_callback": "That is not a sign-in address from the link above. Paste the full `tesla://auth/callback?code=…` address from this link (an older link no longer works), or a refresh token. The link has not changed.",
       "invalid_base_topic": "Use letters, digits, _ and -, separated by / (no spaces, + or #, and no / at either end).",
-      "base_topic_in_use": "Another Powerwall already publishes under this base topic."
+      "base_topic_in_use": "Another Powerwall already publishes under this base topic.",
+      "secret_required": "Battery control commands need a command secret."
     },
     "abort": {
       "no_sites": "No Powerwall was found on this Tesla account. Sign in with the Tesla account that owns the Powerwall (the one that shows it in the Tesla app).",
@@ -1484,6 +1485,10 @@
     "wrong_gateway": {
       "title": "A different Powerwall answers at {name}'s address",
       "description": "The gateway at the address set for {name} is another Powerwall (its ID doesn't match), for example after the router gave the address to another device. Nothing is read from it or sent to it. Set the right address under **Reconfigure** (a fixed address or DHCP reservation for the gateway prevents this). This notice goes away once {name}'s own gateway answers there again."
+    },
+    "mqtt_battery_secret": {
+      "title": "MQTT battery commands need a secret",
+      "description": "Battery control commands over MQTT are on for {name}, but no command secret is set, so they are refused (`secret_required`): anyone who could publish to the broker could drain or charge the battery. Set a command secret in the integration's options (**Configure → MQTT**) and send it as `token`, or turn battery control commands off. Setting commands still work."
     }
   },
   "selector": {

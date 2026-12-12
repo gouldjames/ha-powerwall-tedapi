@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Argomento base",
           "mqtt_commands": "Accetta comandi per le impostazioni",
           "mqtt_battery_commands": "Accetta comandi di controllo della batteria",
-          "mqtt_secret": "Segreto dei comandi (facoltativo)"
+          "mqtt_secret": "Segreto dei comandi"
         },
         "data_description": {
           "mqtt_base_topic": "I messaggi vanno a `base/power`, /battery, /energy, /settings, /status e /event/…. Lettere, cifre, _ e -, separati da /. Ogni Powerwall ne serve uno proprio.",
-          "mqtt_commands": "Modalità operativa, riserva di backup, ricarica dalla rete ed esportazione, da `base/cmd/…`, con gli stessi controlli delle entità. Richiede la pubblicazione attiva. Chiunque possa pubblicare sul tuo broker può usarli: limitalo con le regole di accesso del broker o imposta un segreto.",
+          "mqtt_commands": "Modalità operativa, riserva di backup, ricarica dalla rete ed esportazione, da `base/cmd/…`, con gli stessi controlli delle entità. Richiede la pubblicazione attiva. Chiunque possa pubblicare sul tuo broker può usarli: limitalo con le regole di accesso del broker e imposta un segreto.",
           "mqtt_battery_commands": "Controllo della batteria, carica e scarica fino a un livello, ripresa e backup massimo, con tutti i limiti delle azioni. Solo con i comandi per le impostazioni attivi. Leggi prima Sicurezza.",
-          "mqtt_secret": "Se impostato, un comando viene eseguito solo se il suo campo token corrisponde."
+          "mqtt_secret": "Un comando viene eseguito solo se il suo campo token corrisponde. Obbligatorio per i comandi di controllo della batteria. Chiunque possa leggere i topic dei comandi lo vede: limita anche la lettura con le regole di accesso del broker."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla non ha accettato quel refresh token. Potrebbe essere scaduto o usato da un'altra app: ottienine uno nuovo dalla tua app per i token. Il link di accesso non è cambiato.",
       "invalid_callback": "Questo non è un indirizzo di accesso del link qui sopra. Incolla l'indirizzo completo `tesla://auth/callback?code=…` di questo link (un link precedente non funziona più), oppure un refresh token. Il link non è cambiato.",
       "invalid_base_topic": "Usa lettere, cifre, _ e -, separati da / (niente spazi, + o #, e nessuna / all'inizio o alla fine).",
-      "base_topic_in_use": "Un'altra Powerwall pubblica già con questo argomento base."
+      "base_topic_in_use": "Un'altra Powerwall pubblica già con questo argomento base.",
+      "secret_required": "I comandi di controllo della batteria richiedono un segreto dei comandi."
     },
     "abort": {
       "no_sites": "Nessuna Powerwall trovata su questo account Tesla. Accedi con l'account Tesla proprietario della Powerwall (quello che la mostra nell'app Tesla).",
@@ -1484,6 +1485,10 @@
     "wrong_gateway": {
       "title": "Un'altra Powerwall risponde all'indirizzo di {name}",
       "description": "Il gateway all'indirizzo impostato per {name} è un'altra Powerwall (il suo identificativo non corrisponde), per esempio dopo che il router ha dato l'indirizzo a un altro dispositivo. Non si legge nulla da esso né gli si invia nulla. Imposta l'indirizzo giusto in **Riconfigura** (un indirizzo fisso o una prenotazione DHCP per il gateway lo evita). Questo avviso sparisce quando il gateway di {name} risponde di nuovo lì."
+    },
+    "mqtt_battery_secret": {
+      "title": "I comandi della batteria via MQTT richiedono un segreto",
+      "description": "I comandi di controllo della batteria via MQTT sono attivi per {name}, ma non è impostato un segreto dei comandi, quindi vengono rifiutati (`secret_required`): chiunque potesse pubblicare sul broker potrebbe scaricare o caricare la batteria. Imposta un segreto dei comandi nelle opzioni dell'integrazione (**Configura → MQTT**) e invialo come `token`, oppure disattiva i comandi di controllo della batteria. I comandi delle impostazioni funzionano comunque."
     }
   },
   "selector": {

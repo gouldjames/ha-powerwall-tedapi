@@ -1474,10 +1474,15 @@ class TedapiOptionsFlow(TeslaLoginMixin, OptionsFlow):
         if user_input is not None:
             publish = bool(user_input[CONF_MQTT_PUBLISH])
             base = str(user_input.get(CONF_MQTT_BASE_TOPIC) or "").strip()
+            commands = bool(user_input.get(CONF_MQTT_COMMANDS))
+            battery = commands and bool(user_input.get(CONF_MQTT_BATTERY_COMMANDS))
+            secret = str(user_input.get(CONF_MQTT_SECRET) or "").strip()
             if not valid_base_topic(base):
                 errors[CONF_MQTT_BASE_TOPIC] = "invalid_base_topic"
             elif publish and base in others:
                 errors[CONF_MQTT_BASE_TOPIC] = "base_topic_in_use"
+            elif battery and not secret:
+                errors[CONF_MQTT_SECRET] = "secret_required"
             else:
                 old = opts.get(CONF_MQTT_BASE_TOPIC) or DEFAULT_MQTT_BASE_TOPIC
                 if opts.get(CONF_MQTT_PUBLISH) and (not publish or base != old) and old not in others:
@@ -1485,11 +1490,8 @@ class TedapiOptionsFlow(TeslaLoginMixin, OptionsFlow):
                     from .mqtt_bridge import async_clear  # noqa: PLC0415
 
                     await async_clear(self.hass, old)
-                commands = bool(user_input.get(CONF_MQTT_COMMANDS))
                 options = {**opts, CONF_MQTT_PUBLISH: publish, CONF_MQTT_BASE_TOPIC: base,
-                           CONF_MQTT_COMMANDS: commands,
-                           CONF_MQTT_BATTERY_COMMANDS: commands and bool(user_input.get(CONF_MQTT_BATTERY_COMMANDS))}
-                secret = str(user_input.get(CONF_MQTT_SECRET) or "").strip()
+                           CONF_MQTT_COMMANDS: commands, CONF_MQTT_BATTERY_COMMANDS: battery}
                 options.pop(CONF_MQTT_SECRET, None)
                 if secret:
                     options[CONF_MQTT_SECRET] = secret

@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Tema base",
           "mqtt_commands": "Aceptar órdenes de ajustes",
           "mqtt_battery_commands": "Aceptar órdenes de control de la batería",
-          "mqtt_secret": "Secreto de órdenes (opcional)"
+          "mqtt_secret": "Secreto de órdenes"
         },
         "data_description": {
           "mqtt_base_topic": "Los mensajes van a `base/power`, /battery, /energy, /settings, /status y /event/…. Letras, dígitos, _ y -, separados por /. Cada Powerwall necesita el suyo.",
-          "mqtt_commands": "Modo de funcionamiento, reserva de respaldo, carga desde la red y exportación, desde `base/cmd/…`, con las mismas comprobaciones que las entidades. Necesita la publicación activada. Cualquiera que pueda publicar en tu broker puede usarlas: restríngelo con las reglas de acceso del broker o define un secreto.",
+          "mqtt_commands": "Modo de funcionamiento, reserva de respaldo, carga desde la red y exportación, desde `base/cmd/…`, con las mismas comprobaciones que las entidades. Necesita la publicación activada. Cualquiera que pueda publicar en tu broker puede usarlas: restríngelo con las reglas de acceso del broker y define un secreto.",
           "mqtt_battery_commands": "Despacho de la batería, cargar y descargar hasta un nivel, reanudar y respaldo máximo, con todos los límites de las acciones. Solo con las órdenes de ajustes activadas. Lee Seguridad primero.",
-          "mqtt_secret": "Si se define, una orden solo se ejecuta si su campo token coincide."
+          "mqtt_secret": "Una orden solo se ejecuta si su campo token coincide. Obligatorio para las órdenes de control de la batería. Cualquier cosa que pueda leer los topics de órdenes lo ve: restringe también su lectura con las reglas de acceso del broker."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla no aceptó ese token de actualización. Puede que haya caducado o que otra app lo haya usado: consigue uno nuevo en tu app de tokens. El enlace de inicio de sesión no ha cambiado.",
       "invalid_callback": "Esa no es una dirección de inicio de sesión del enlace de arriba. Pega la dirección completa `tesla://auth/callback?code=…` de este enlace (un enlace anterior ya no funciona), o un token de actualización. El enlace no ha cambiado.",
       "invalid_base_topic": "Usa letras, dígitos, _ y -, separados por / (sin espacios, + ni #, y sin / al principio ni al final).",
-      "base_topic_in_use": "Otra Powerwall ya publica con este tema base."
+      "base_topic_in_use": "Otra Powerwall ya publica con este tema base.",
+      "secret_required": "Las órdenes de control de la batería necesitan un secreto de órdenes."
     },
     "abort": {
       "no_sites": "No se encontró ninguna Powerwall en esta cuenta de Tesla. Inicia sesión con la cuenta de Tesla propietaria de la Powerwall (la que la muestra en la app de Tesla).",
@@ -1484,6 +1485,10 @@
     "wrong_gateway": {
       "title": "Otra Powerwall responde en la dirección de {name}",
       "description": "La puerta de enlace en la dirección configurada para {name} es otra Powerwall (su identificador no coincide), por ejemplo después de que el router diera la dirección a otro dispositivo. No se lee nada de ella ni se le envía nada. Pon la dirección correcta en **Reconfigurar** (una dirección fija o una reserva DHCP para la puerta de enlace lo evita). Este aviso desaparece cuando la puerta de enlace de {name} vuelve a responder allí."
+    },
+    "mqtt_battery_secret": {
+      "title": "Las órdenes de batería por MQTT necesitan un secreto",
+      "description": "Las órdenes de control de la batería por MQTT están activadas para {name}, pero no hay un secreto de órdenes, así que se rechazan (`secret_required`): cualquiera que pudiera publicar en el broker podría descargar o cargar la batería. Define un secreto de órdenes en las opciones de la integración (**Configurar → MQTT**) y envíalo como `token`, o desactiva las órdenes de control de la batería. Las órdenes de ajustes siguen funcionando."
     }
   },
   "selector": {

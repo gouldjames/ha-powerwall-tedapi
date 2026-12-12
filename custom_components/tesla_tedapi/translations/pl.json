@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Temat bazowy",
           "mqtt_commands": "Przyjmuj polecenia ustawień",
           "mqtt_battery_commands": "Przyjmuj polecenia sterowania baterią",
-          "mqtt_secret": "Sekret poleceń (opcjonalny)"
+          "mqtt_secret": "Sekret poleceń"
         },
         "data_description": {
           "mqtt_base_topic": "Wiadomości trafiają do `baza/power`, /battery, /energy, /settings, /status i /event/…. Litery, cyfry, _ i -, rozdzielone /. Każdy Powerwall potrzebuje własnego.",
-          "mqtt_commands": "Tryb pracy, rezerwa zapasowa, ładowanie z sieci i eksport, z `baza/cmd/…`, z tymi samymi kontrolami co encje. Wymaga włączonego publikowania. Każdy, kto może publikować do Twojego brokera, może ich użyć: ogranicz to regułami dostępu brokera albo ustaw sekret.",
+          "mqtt_commands": "Tryb pracy, rezerwa zapasowa, ładowanie z sieci i eksport, z `baza/cmd/…`, z tymi samymi kontrolami co encje. Wymaga włączonego publikowania. Każdy, kto może publikować do Twojego brokera, może ich użyć: ogranicz to regułami dostępu brokera i ustaw sekret.",
           "mqtt_battery_commands": "Sterowanie baterią, ładowanie i rozładowanie do poziomu, wznowienie i maksymalna rezerwa, ze wszystkimi limitami akcji. Tylko z włączonymi poleceniami ustawień. Najpierw przeczytaj Bezpieczeństwo.",
-          "mqtt_secret": "Jeśli ustawiony, polecenie działa tylko wtedy, gdy jego pole token się zgadza."
+          "mqtt_secret": "Polecenie działa tylko wtedy, gdy jego pole token się zgadza. Wymagany dla poleceń sterowania baterią. Widzi go wszystko, co może czytać tematy poleceń: ogranicz też ich odczyt regułami dostępu brokera."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla nie przyjęła tego tokenu odświeżania. Mógł wygasnąć albo zostać użyty przez inną aplikację: pobierz nowy z aplikacji do tokenów. Link logowania się nie zmienił.",
       "invalid_callback": "To nie jest adres logowania z linku powyżej. Wklej pełny adres `tesla://auth/callback?code=…` z tego linku (starszy link już nie działa) albo token odświeżania. Link się nie zmienił.",
       "invalid_base_topic": "Użyj liter, cyfr, _ i -, rozdzielonych / (bez spacji, + ani #, i bez / na początku lub końcu).",
-      "base_topic_in_use": "Inny Powerwall już publikuje pod tym tematem bazowym."
+      "base_topic_in_use": "Inny Powerwall już publikuje pod tym tematem bazowym.",
+      "secret_required": "Polecenia sterowania baterią wymagają sekretu poleceń."
     },
     "abort": {
       "no_sites": "Na tym koncie Tesla nie znaleziono żadnej Powerwall. Zaloguj się na konto Tesla, do którego należy Powerwall (to, które pokazuje ją w aplikacji Tesla).",
@@ -1484,6 +1485,10 @@
     "wrong_gateway": {
       "title": "Pod adresem {name} odpowiada inny Powerwall",
       "description": "Brama pod adresem ustawionym dla {name} to inny Powerwall (jego identyfikator się nie zgadza), na przykład po tym, jak router przydzielił adres innemu urządzeniu. Nic nie jest z niej odczytywane ani do niej wysyłane. Ustaw właściwy adres w **Ponowna konfiguracja** (stały adres lub rezerwacja DHCP dla bramy temu zapobiega). To powiadomienie zniknie, gdy własna brama {name} znów tam odpowie."
+    },
+    "mqtt_battery_secret": {
+      "title": "Polecenia baterii przez MQTT wymagają sekretu",
+      "description": "Polecenia sterowania baterią przez MQTT są włączone dla {name}, ale nie ustawiono sekretu poleceń, więc są odrzucane (`secret_required`): każdy, kto mógłby publikować do brokera, mógłby rozładować lub naładować baterię. Ustaw sekret poleceń w opcjach integracji (**Konfiguruj → MQTT**) i wysyłaj go jako `token` albo wyłącz polecenia sterowania baterią. Polecenia ustawień nadal działają."
     }
   },
   "selector": {
