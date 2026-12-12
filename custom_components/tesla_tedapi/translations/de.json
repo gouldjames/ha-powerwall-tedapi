@@ -1639,7 +1639,8 @@
         "completed": "Zeit abgelaufen",
         "min_soc": "Batterie auf Wiederverbindungsgrenze",
         "requested": "Wiederverbindung angefordert",
-        "reconnected_elsewhere": "anderswo wieder verbunden"
+        "reconnected_elsewhere": "anderswo wieder verbunden",
+        "no_reading": "kein aktueller Batteriestand"
       }
     },
     "site_limit_direction": {

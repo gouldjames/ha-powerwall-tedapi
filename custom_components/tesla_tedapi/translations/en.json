@@ -1639,7 +1639,8 @@
         "completed": "time up",
         "min_soc": "battery at the reconnect level",
         "requested": "reconnect requested",
-        "reconnected_elsewhere": "reconnected elsewhere"
+        "reconnected_elsewhere": "reconnected elsewhere",
+        "no_reading": "no recent battery reading"
       }
     },
     "site_limit_direction": {

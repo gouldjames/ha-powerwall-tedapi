@@ -788,3 +788,31 @@ def test_nem3_schedule_has_an_hourly_export_price() -> None:
     over = tariff.schedule(norm, friday, friday + timedelta(hours=2))
     assert [(item["start"].hour, item["sell_period"], item["sell_rate"]) for item in over] == [
         (23, "hour_23_weekday", nem3_price(11, 23, False)), (0, "hour_0_weekend", nem3_price(11, 0, True))]
+
+
+def test_same_tariff_on_tariffs_with_their_own_sell_seasons() -> None:
+    """#31's tariffs (sell seasons of their own: one year-round, or one per
+    month with hourly prices): re-laid they're the same; a sell season's
+    dates or a sell period's hours moved, they aren't."""
+    for original in (US_TARIFF, NEM3_TARIFF):
+        norm = tariff.normalize(original)
+        relaid = copy.deepcopy(original)
+        sell = relaid["sell_tariff"]
+        # Seasons and periods listed the other way round, zero fields dropped.
+        sell["seasons"] = dict(reversed(list(sell["seasons"].items())))
+        for season in sell["seasons"].values():
+            season["tou_periods"] = {
+                name: [{k: v for k, v in rng.items() if v} for rng in reversed(ranges)]
+                for name, ranges in reversed(list(season["tou_periods"].items()))}
+        relaid["seasons"] = dict(reversed(list(relaid["seasons"].items())))
+        assert tariff.same_tariff(norm, tariff.normalize(relaid)), original["name"]
+
+        moved = copy.deepcopy(original)
+        first = next(iter(moved["sell_tariff"]["seasons"].values()))
+        first["toDay"] = first["toDay"] - 1
+        assert not tariff.same_tariff(norm, tariff.normalize(moved)), original["name"]
+    # A sell period at other hours, the same rate.
+    moved = copy.deepcopy(US_TARIFF)
+    moved["sell_tariff"]["seasons"]["Year"]["tou_periods"]["ALL_DAY"] = [{**_HOURS, "fromHour": 6, "toHour": 18}]
+    assert tariff.same_rates(tariff.normalize(US_TARIFF), tariff.normalize(moved))
+    assert not tariff.same_tariff(tariff.normalize(US_TARIFF), tariff.normalize(moved))

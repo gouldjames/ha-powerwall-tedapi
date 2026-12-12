@@ -1596,10 +1596,13 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._tariff_wanted is None:
             return
         actual = tariff_mod.normalize(self.tariff)
-        if tariff_mod.same_tariff(self._tariff_wanted, actual):
+        # Worked out once, not for each write it's compared with (same_tariff).
+        shows = tariff_mod.tariff_key(actual) if actual else None
+        if shows is not None and tariff_mod.tariff_key(self._tariff_wanted) == shows:
             self._tariff_matches()
             return
-        shown = [i for i, (_, rates) in enumerate(self._tariff_pending) if tariff_mod.same_tariff(rates, actual)]
+        shown = [i for i, (_, rates) in enumerate(self._tariff_pending)
+                 if shows is not None and tariff_mod.tariff_key(rates) == shows]
         if shown:
             self._tariff_pending = self._tariff_pending[shown[-1] + 1:]
         if self._tariff_pending and self._tariff_pending[0][0] + TARIFF_PENDING_SECONDS <= time.monotonic():

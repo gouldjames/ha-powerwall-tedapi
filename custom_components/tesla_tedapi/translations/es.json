@@ -1639,7 +1639,8 @@
         "completed": "tiempo cumplido",
         "min_soc": "batería en el nivel de reconexión",
         "requested": "reconexión solicitada",
-        "reconnected_elsewhere": "reconectado en otro lugar"
+        "reconnected_elsewhere": "reconectado en otro lugar",
+        "no_reading": "sin lectura reciente de la batería"
       }
     },
     "site_limit_direction": {

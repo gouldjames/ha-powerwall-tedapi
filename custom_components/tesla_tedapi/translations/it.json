@@ -1639,7 +1639,8 @@
         "completed": "tempo scaduto",
         "min_soc": "batteria al livello di ricollegamento",
         "requested": "ricollegamento richiesto",
-        "reconnected_elsewhere": "ricollegato altrove"
+        "reconnected_elsewhere": "ricollegato altrove",
+        "no_reading": "nessuna lettura recente della batteria"
       }
     },
     "site_limit_direction": {

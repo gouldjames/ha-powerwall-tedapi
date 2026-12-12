@@ -1639,7 +1639,8 @@
         "completed": "czas minął",
         "min_soc": "bateria na poziomie ponownego podłączenia",
         "requested": "zażądano ponownego podłączenia",
-        "reconnected_elsewhere": "podłączono gdzie indziej"
+        "reconnected_elsewhere": "podłączono gdzie indziej",
+        "no_reading": "brak aktualnego odczytu baterii"
       }
     },
     "site_limit_direction": {

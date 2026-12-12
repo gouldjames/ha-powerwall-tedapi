@@ -492,3 +492,33 @@ async def test_restart_before_the_contactor_moved(hass: HomeAssistant, fake_powe
         fake_powerwall.grid = "DOWN"  # it opened after all
         await _refresh(hass, entry)
         assert session.state.confirmed is True
+
+
+async def test_no_reading_repair_clears_when_readings_return(hass: HomeAssistant, fake_powerwall) -> None:
+    """The gateway is out of reach: the no_reading reconnect fails too, with
+    the repair (no level shown). Once a fresh reading says the battery is
+    above the reconnect level, no reconnect is needed: the repair goes and
+    nothing more is sent."""
+    entry = await _setup(hass, V1R)
+    await _go(hass, duration_minutes=120)
+    await hass.async_block_till_done()
+    session = entry.runtime_data.off_grid
+    coordinator = entry.runtime_data.coordinator
+    coordinator.data["local_ok"] = False
+    coordinator.battery_level_at = dt_util.utcnow() - timedelta(minutes=11)
+    session.state.started -= timedelta(minutes=11)
+    issue_id = f"off_grid_reconnect_failed_{entry.entry_id}"
+    with patch.object(local(fake_powerwall), "reconnect_grid", side_effect=ConnectionError("no route")):
+        session._check()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None and issue.translation_placeholders == {"soc": "?"}
+    assert session.state is not None and session._retry_at is not None
+    sent = len(_islands(fake_powerwall))
+    coordinator.data["local_ok"] = True
+    coordinator.battery_level_at = dt_util.utcnow()
+    session._check()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert session._retry_at is None and session.state is not None
+    assert len(_islands(fake_powerwall)) == sent

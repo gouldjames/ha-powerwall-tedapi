@@ -584,6 +584,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> N
     await off_grid_store(hass, entry.entry_id).async_remove()
     ir.async_delete_issue(hass, DOMAIN, f"mqtt_unavailable_{entry.entry_id}")
     ir.async_delete_issue(hass, DOMAIN, f"mqtt_battery_secret_{entry.entry_id}")
+    ir.async_delete_issue(hass, DOMAIN, f"gateway_address_changed_{entry.entry_id}")
     if entry.options.get(CONF_MQTT_PUBLISH):
         from .mqtt_bridge import async_clear, base_topic  # noqa: PLC0415
 

@@ -51,6 +51,11 @@ def _midnight(now: datetime) -> datetime:
     return dt_util.start_of_local_day(dt_util.as_local(now).date() + timedelta(days=1))
 
 
+def _level_text(soc: Any) -> str:
+    """A battery level for a message: "?" when there's no reading."""
+    return str(soc) if isinstance(soc, (int, float)) and not isinstance(soc, bool) else "?"
+
+
 def off_grid_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, 1, f"{DOMAIN}.{entry_id}.off_grid")
 
@@ -404,7 +409,17 @@ class OffGridSession:
             # Without a recent reading the reconnect level can't be checked:
             # rather than let the house drain the battery unseen, reconnect.
             reason = "no_reading"
-        if reason and (self._retry_at is None or time.monotonic() >= self._retry_at):
+        if reason is None:
+            if self._issue or self._retry_at is not None:
+                # A reconnect failed, but none is needed now (a fresh reading
+                # came back, or the battery rose again): stop retrying, and
+                # drop the repair, which would say the run has ended.
+                self._retry_at = None
+                if self._issue:
+                    self._issue = False
+                    ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
+            return
+        if self._retry_at is None or time.monotonic() >= self._retry_at:
             self._busy = True
             self.hass.async_create_task(self._async_auto_reconnect(reason))
 
@@ -425,7 +440,7 @@ class OffGridSession:
                     is_persistent=False,
                     severity=ir.IssueSeverity.ERROR,
                     translation_key="off_grid_reconnect_failed",
-                    translation_placeholders={"soc": str(self._soc())},
+                    translation_placeholders={"soc": _level_text(self._soc())},
                 )
         finally:
             self._busy = False

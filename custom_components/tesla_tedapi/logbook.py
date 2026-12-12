@@ -37,6 +37,7 @@ DISPATCH_REASONS = {
 OFF_GRID_REASONS = {
     "completed": "time up",
     "min_soc": "battery at the reconnect level",
+    "no_reading": "no recent battery reading",
     "requested": "reconnect requested",
     "reconnected_elsewhere": "reconnected elsewhere",
 }

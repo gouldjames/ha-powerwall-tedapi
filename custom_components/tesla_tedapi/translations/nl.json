@@ -1639,7 +1639,8 @@
         "completed": "tijd verstreken",
         "min_soc": "batterij op het herverbindingsniveau",
         "requested": "herverbinding gevraagd",
-        "reconnected_elsewhere": "elders opnieuw verbonden"
+        "reconnected_elsewhere": "elders opnieuw verbonden",
+        "no_reading": "geen recente batterijmeting"
       }
     },
     "site_limit_direction": {
