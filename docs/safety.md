@@ -11,7 +11,7 @@ This integration controls real electrical equipment through interfaces Tesla doe
 
 Applies to `dispatch_battery_power`, `freeze_battery`, `charge_to` and `discharge_to`.
 
-- **A dispatch ignores your grid export setting, and the Powerwall ignores the backup reserve during one.** On a Powerwall 3, a discharge exported to the grid with export set to *never*. The site import and export limits your installer set still apply (reported on Powerwall 3, firmware 26.34.3). The integration stops a discharge at the backup reserve unless you pass `min_soc` (option **Discharges stop at the backup reserve**), and refuses calls above **Largest dispatch power**.
+- **A dispatch ignores your grid export setting, and the Powerwall ignores the backup reserve during one.** On a Powerwall 3, a discharge exported to the grid with export set to *never*. The site import and export limits your installer set still apply (reported on Powerwall 3, firmware 26.34.3). The integration stops a discharge at the backup reserve unless you pass `min_soc` (option **Discharges stop at the backup reserve**), refuses such a discharge while the reserve hasn't been read, and refuses calls above **Largest dispatch power**.
 - **Dispatching may affect your warranty.** Tesla's warranty may cover unlimited cycles only for self-consumption, time-based control and backup, and limit other use to a total energy throughput (37.8 MWh is quoted for some units). Dispatching may count as other use. Check your own warranty.
 - **A charge uses the grid only while Grid charging is on.** Turn it on before a dispatch that should charge from the grid, or turn on the option **Turn on grid charging for a charge** to have each charge turn it on and off again; it may cost money on your tariff.
 - **If Home Assistant stops, the dispatch stops.** When it stops or restarts normally, the battery is handed back straight away. If it crashes, hangs or loses power, the Powerwall returns to normal within 2 minutes: commands are sent in steps of at most 2 minutes.
@@ -45,10 +45,11 @@ The Powerwall refuses what it can't deliver, but it doesn't know your wiring or 
 
 The integration helps:
 
-- It refuses unless the Powerwall is on the grid and the battery is above the reconnect level (default: the backup reserve).
+- It refuses unless the Powerwall is on the grid and the battery is above the reconnect level (default: the backup reserve; without `min_soc` it also refuses while the reserve hasn't been read). The battery level must be recent (one extra read is tried).
+- While off-grid, if the battery level hasn't been read for 10 minutes (or 3 polling intervals, if longer), the reconnect level can't be checked: it reconnects (`reason: no_reading`) rather than let the house drain the battery unseen.
 - `confirm: true` is required.
-- If the gateway doesn't report the switch within 90 seconds, it sends a reconnect and fails, so the contactor can't open later on.
-- The run is saved, so the reconnect still happens after a restart. A failed reconnect is retried every minute, with a repair.
+- If the gateway refuses the command, or doesn't report the switch within 90 seconds, it sends a reconnect and fails, so the contactor can't open later on. If that reconnect fails too, the request is watched like a run (it reconnects at its end time or reconnect level) until the gateway shows the grid stayed on.
+- The run is saved before the command is sent, so the reconnect still happens after a restart, even one while the contactor moves, and the switch isn't counted as a grid outage. A failed reconnect is retried every minute, with a repair.
 
 ## Max backup
 
@@ -60,7 +61,7 @@ The integration helps:
 
 ## MQTT commands
 
-[MQTT commands](mqtt.md#commands) are off by default. With them on, anyone who can publish to your MQTT broker can change settings, and with battery control on also dispatch the battery, within the same limits as the actions here. Restrict publishing to `<base>/cmd/#` with the broker's access rules, and set a command secret.
+[MQTT commands](mqtt.md#commands) are off by default. With them on, anyone who can publish to your MQTT broker can change settings, and with battery control on also dispatch the battery, within the same limits as the actions here. Restrict publishing to `<base>/cmd/#` with the broker's access rules, and set a command secret: commands must then be [signed](mqtt.md#signed-commands) with it, and battery control commands need one.
 
 ## The key and your Tesla sign-in
 

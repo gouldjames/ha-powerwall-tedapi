@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Temat bazowy",
           "mqtt_commands": "Przyjmuj polecenia ustawień",
           "mqtt_battery_commands": "Przyjmuj polecenia sterowania baterią",
-          "mqtt_secret": "Sekret poleceń (opcjonalny)"
+          "mqtt_secret": "Sekret poleceń"
         },
         "data_description": {
           "mqtt_base_topic": "Wiadomości trafiają do `baza/power`, /battery, /energy, /settings, /status i /event/…. Litery, cyfry, _ i -, rozdzielone /. Każdy Powerwall potrzebuje własnego.",
-          "mqtt_commands": "Tryb pracy, rezerwa zapasowa, ładowanie z sieci i eksport, z `baza/cmd/…`, z tymi samymi kontrolami co encje. Wymaga włączonego publikowania. Każdy, kto może publikować do Twojego brokera, może ich użyć: ogranicz to regułami dostępu brokera albo ustaw sekret.",
+          "mqtt_commands": "Tryb pracy, rezerwa zapasowa, ładowanie z sieci i eksport, z `baza/cmd/…`, z tymi samymi kontrolami co encje. Wymaga włączonego publikowania. Każdy, kto może publikować do Twojego brokera, może ich użyć: ogranicz to regułami dostępu brokera i ustaw sekret.",
           "mqtt_battery_commands": "Sterowanie baterią, ładowanie i rozładowanie do poziomu, wznowienie i maksymalna rezerwa, ze wszystkimi limitami akcji. Tylko z włączonymi poleceniami ustawień. Najpierw przeczytaj Bezpieczeństwo.",
-          "mqtt_secret": "Jeśli ustawiony, polecenie działa tylko wtedy, gdy jego pole token się zgadza."
+          "mqtt_secret": "Z sekretem każde polecenie musi być nim podpisane (HMAC-SHA256, jak w dokumentacji MQTT integracji); sam sekret nigdy nie jest wysyłany. Wymagany dla poleceń sterowania baterią."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla nie przyjęła tego tokenu odświeżania. Mógł wygasnąć albo zostać użyty przez inną aplikację: pobierz nowy z aplikacji do tokenów. Link logowania się nie zmienił.",
       "invalid_callback": "To nie jest adres logowania z linku powyżej. Wklej pełny adres `tesla://auth/callback?code=…` z tego linku (starszy link już nie działa) albo token odświeżania. Link się nie zmienił.",
       "invalid_base_topic": "Użyj liter, cyfr, _ i -, rozdzielonych / (bez spacji, + ani #, i bez / na początku lub końcu).",
-      "base_topic_in_use": "Inny Powerwall już publikuje pod tym tematem bazowym."
+      "base_topic_in_use": "Inny Powerwall już publikuje pod tym tematem bazowym.",
+      "secret_required": "Polecenia sterowania baterią wymagają sekretu poleceń."
     },
     "abort": {
       "no_sites": "Na tym koncie Tesla nie znaleziono żadnej Powerwall. Zaloguj się na konto Tesla, do którego należy Powerwall (to, które pokazuje ją w aplikacji Tesla).",
@@ -1045,6 +1046,15 @@
     },
     "off_grid_daily_limit": {
       "message": "Dozwolony dziś czas odłączenia od sieci w celu ograniczenia PV ({minutes} min) został wykorzystany."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "Rezerwa awaryjna nie została odczytana z bramy, więc rozładowanie nie może się na niej zatrzymać. Spróbuj ponownie, gdy brama odpowie, albo podaj min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "Rezerwa awaryjna nie została odczytana z bramy, więc praca bez sieci nie może się na niej ponownie podłączyć. Spróbuj ponownie, gdy brama odpowie, albo podaj min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Poziom baterii nie był ostatnio odczytany z bramy, więc nie można sprawdzić poziomu ponownego podłączenia. Spróbuj ponownie, gdy brama odpowie."
     }
   },
   "services": {
@@ -1446,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla zapisała inną taryfę",
-      "description": "Taryfę wysłano przez {backend}, ale ceny zwracane przez Teslę są inne. Sprawdź taryfę w aplikacji Tesla; to powiadomienie zniknie, gdy Tesla pokaże wysłane ceny."
+      "description": "Taryfę wysłano przez {backend}, ale ceny zwracane przez Teslę albo godziny ich obowiązywania są inne. Sprawdź taryfę w aplikacji Tesla; to powiadomienie zniknie, gdy Tesla pokaże wysłaną taryfę."
     },
     "powerwall_follower_hidden": {
       "title": "Brak jednego Powerwall 3 w odczytach",
@@ -1475,6 +1485,14 @@
     "wrong_gateway": {
       "title": "Pod adresem {name} odpowiada inny Powerwall",
       "description": "Brama pod adresem ustawionym dla {name} to inny Powerwall (jego identyfikator się nie zgadza), na przykład po tym, jak router przydzielił adres innemu urządzeniu. Nic nie jest z niej odczytywane ani do niej wysyłane. Ustaw właściwy adres w **Ponowna konfiguracja** (stały adres lub rezerwacja DHCP dla bramy temu zapobiega). To powiadomienie zniknie, gdy własna brama {name} znów tam odpowie."
+    },
+    "mqtt_battery_secret": {
+      "title": "Polecenia baterii przez MQTT wymagają sekretu",
+      "description": "Polecenia sterowania baterią przez MQTT są włączone dla {name}, ale nie ustawiono sekretu poleceń, więc są odrzucane (`secret_required`): każdy, kto mógłby publikować do brokera, mógłby rozładować lub naładować baterię. Ustaw sekret poleceń w opcjach integracji (**Konfiguruj → MQTT**) i podpisuj nim polecenia (zobacz dokumentację MQTT integracji) albo wyłącz polecenia sterowania baterią. Polecenia ustawień nadal działają."
+    },
+    "gateway_address_changed": {
+      "title": "Brama {name} może mieć nowy adres",
+      "description": "Urządzenie z adresem sieciowym (MAC) bramy {name} pojawiło się pod nowym adresem IP, ale nie mogło wykazać, że jest tą bramą: nie przedstawia certyfikatu, który brama miała pod swoim adresem, albo żaden nie został jeszcze zapisany. Dlatego adres nie został zmieniony, a hasło bramy nie zostało tam wysłane. Jeśli brama naprawdę zmieniła adres, ustaw nowy w **Ponowna konfiguracja** (stały adres lub rezerwacja DHCP dla bramy temu zapobiega). To powiadomienie zniknie, gdy brama {name} znów odpowie pod swoim adresem."
     }
   },
   "selector": {
@@ -1621,7 +1639,8 @@
         "completed": "czas minął",
         "min_soc": "bateria na poziomie ponownego podłączenia",
         "requested": "zażądano ponownego podłączenia",
-        "reconnected_elsewhere": "podłączono gdzie indziej"
+        "reconnected_elsewhere": "podłączono gdzie indziej",
+        "no_reading": "brak aktualnego odczytu baterii"
       }
     },
     "site_limit_direction": {

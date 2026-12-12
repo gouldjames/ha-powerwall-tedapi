@@ -91,7 +91,7 @@ Enter the whole password: Home Assistant logs in with its last 5 characters and,
 
 </details>
 
-**You don't need to reserve the gateway's IP address.** When your router gives it a new address, Home Assistant notices the gateway (DHCP discovery) and updates the address if it recognises the gateway's network (MAC) address. It learns that address the first time it sees the gateway at its current address, or when you add a discovered gateway with its password. Your password is never sent to a newly discovered device.
+**You don't need to reserve the gateway's IP address.** When your router gives it a new address, Home Assistant notices the gateway (DHCP discovery) and updates the address if it recognises the gateway's network (MAC) address and the gateway presents the TLS certificate it had at its old address. It learns the MAC address the first time it sees the gateway at its current address, or when you add a discovered gateway with its password, and the certificate each time the integration loads and reads the gateway there. Your password is never sent to a newly discovered device. If the gateway moves before its certificate is known (just after updating to this version), a repair asks you to set the new address under **Reconfigure**; a fixed address or DHCP reservation avoids that.
 
 ## 2. Choose how to connect
 

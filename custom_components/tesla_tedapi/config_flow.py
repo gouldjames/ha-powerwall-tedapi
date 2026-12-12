@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from functools import partial
+import hmac
 import logging
 import os
 from typing import TYPE_CHECKING, Any
@@ -29,7 +30,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
-from homeassistant.helpers import config_entry_oauth2_flow
+from homeassistant.helpers import config_entry_oauth2_flow, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     FileSelector,
@@ -74,6 +75,7 @@ from .const import (
     CONF_FLEET_SITE_ID,
     CONF_FLEET_TOKEN,
     CONF_FULL_PASSWORD_LOGIN,
+    CONF_GATEWAY_CERT,
     CONF_GW_PWD,
     CONF_HOST,
     CONF_MACS,
@@ -645,11 +647,13 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
         """A gateway joined the network: follow a known one to its new address,
         or offer to set up a new one.
 
-        A gateway is recognised by its MAC only: no stored password is ever
-        sent to a discovered address (any device can announce a matching
-        hostname). An entry learns its gateway's MAC from a discovery at the
-        address it already uses, or when the user sets it up or confirms it
-        with the password. An unknown MAC is offered as a new gateway."""
+        A gateway is recognised by its MAC, and followed to a new address only
+        if it presents there the TLS certificate recorded at its old one (a MAC
+        can be copied): no stored password is ever sent to a discovered
+        address that can't show it's this gateway. An entry learns its
+        gateway's MAC from a discovery at the address it already uses, or when
+        the user sets it up or confirms it with the password. An unknown MAC is
+        offered as a new gateway."""
         ip = discovery_info.ip
         mac = _mac(discovery_info.macaddress)
         await self.async_set_unique_id(mac)
@@ -663,6 +667,17 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                     return self.async_abort(reason="already_configured")
                 # The entry's title, masked (a default title holds the DIN),
                 # and no addresses.
+                pinned = entry.data.get(CONF_GATEWAY_CERT)
+                shown = await self.hass.async_add_executor_job(gateway.cert_fingerprint, ip) if pinned else None
+                if not (pinned and shown and hmac.compare_digest(str(pinned), shown)):
+                    _LOGGER.warning("%s: a device with the gateway's MAC appeared at another address, but it "
+                                    "couldn't show it's this gateway (%s); not followed", scrub(entry.title),
+                                    "no certificate recorded yet" if not pinned else "another certificate")
+                    ir.async_create_issue(
+                        self.hass, DOMAIN, f"gateway_address_changed_{entry.entry_id}", is_fixable=False,
+                        severity=ir.IssueSeverity.WARNING, translation_key="gateway_address_changed",
+                        translation_placeholders={"name": scrub(entry.title)})
+                    return self.async_abort(reason="already_configured")
                 _LOGGER.info("%s: the gateway's address changed", scrub(entry.title))
                 self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: ip})
                 self.hass.config_entries.async_schedule_reload(entry.entry_id)
@@ -1474,10 +1489,15 @@ class TedapiOptionsFlow(TeslaLoginMixin, OptionsFlow):
         if user_input is not None:
             publish = bool(user_input[CONF_MQTT_PUBLISH])
             base = str(user_input.get(CONF_MQTT_BASE_TOPIC) or "").strip()
+            commands = bool(user_input.get(CONF_MQTT_COMMANDS))
+            battery = commands and bool(user_input.get(CONF_MQTT_BATTERY_COMMANDS))
+            secret = str(user_input.get(CONF_MQTT_SECRET) or "").strip()
             if not valid_base_topic(base):
                 errors[CONF_MQTT_BASE_TOPIC] = "invalid_base_topic"
             elif publish and base in others:
                 errors[CONF_MQTT_BASE_TOPIC] = "base_topic_in_use"
+            elif battery and not secret:
+                errors[CONF_MQTT_SECRET] = "secret_required"
             else:
                 old = opts.get(CONF_MQTT_BASE_TOPIC) or DEFAULT_MQTT_BASE_TOPIC
                 if opts.get(CONF_MQTT_PUBLISH) and (not publish or base != old) and old not in others:
@@ -1485,11 +1505,8 @@ class TedapiOptionsFlow(TeslaLoginMixin, OptionsFlow):
                     from .mqtt_bridge import async_clear  # noqa: PLC0415
 
                     await async_clear(self.hass, old)
-                commands = bool(user_input.get(CONF_MQTT_COMMANDS))
                 options = {**opts, CONF_MQTT_PUBLISH: publish, CONF_MQTT_BASE_TOPIC: base,
-                           CONF_MQTT_COMMANDS: commands,
-                           CONF_MQTT_BATTERY_COMMANDS: commands and bool(user_input.get(CONF_MQTT_BATTERY_COMMANDS))}
-                secret = str(user_input.get(CONF_MQTT_SECRET) or "").strip()
+                           CONF_MQTT_COMMANDS: commands, CONF_MQTT_BATTERY_COMMANDS: battery}
                 options.pop(CONF_MQTT_SECRET, None)
                 if secret:
                     options[CONF_MQTT_SECRET] = secret

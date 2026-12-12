@@ -63,6 +63,7 @@ from .const import (
     CONF_FLEET_PROVIDER,
     CONF_FLEET_SITE_ID,
     CONF_FULL_PASSWORD_LOGIN,
+    CONF_GATEWAY_CERT,
     CONF_GW_PWD,
     CONF_HOST,
     CONF_OWNERS_AUTHPATH,
@@ -85,6 +86,7 @@ from .const import (
     ENERGY_RESET_POLLS,
     EVENT_FIRMWARE_UPDATED,
     EVENT_GRID_OUTAGE,
+    GATEWAY_CERT_TRIES,
     KEY_REFUSED_POLLS,
     MIN_POWER_INTERVAL,
     MODE_V1R,
@@ -618,7 +620,7 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._tariff_wanted: dict[str, Any] | None = None
         self._tariff_pending: list[tuple[float, dict[str, Any]]] = []
         self._tariff_check_at: float | None = None
-        self._tariff_last_sent: dict[Any, float] | None = None
+        self._tariff_last_sent: tuple[Any, ...] | None = None
         # Settings can be changed over a signed connection, or through the cloud.
         self.control_enabled: bool = self._conn_mode == MODE_V1R or self.cloud_enabled
 
@@ -699,6 +701,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._reauth_started = False
         # The gateway at the address is another Powerwall (repair up).
         self._wrong_gateway = False
+        # Tries left to record the gateway's certificate this load (see
+        # CONF_GATEWAY_CERT).
+        self._cert_tries = GATEWAY_CERT_TRIES
         # A poll is running: an extra battery level read waits for it
         # instead (set when none is).
         self._polling = False
@@ -1520,7 +1525,7 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         backend = await self.hass.async_add_executor_job(self._write_tariff, tou_settings)
         _LOGGER.info("Tesla tariff written through %s", backend.label)
         self._tariff_wanted = wanted
-        self._tariff_last_sent = tariff_mod.as_tesla_stores(wanted)
+        self._tariff_last_sent = tariff_mod.tariff_key(wanted)
         waits = {"full": TARIFF_READBACK_WAITS, "once": (TARIFF_READBACK_ONCE_SECONDS,)}.get(read_back, ())
         confirmed = await self._read_back_tariff(backend, waits) if waits else False
         if confirmed:
@@ -1539,9 +1544,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _tariff_unchanged(self, wanted: dict[str, Any]) -> bool:
         """Whether these are the rates last sent, or the ones Tesla shows."""
-        if self._tariff_last_sent is not None and tariff_mod.as_tesla_stores(wanted) == self._tariff_last_sent:
+        if self._tariff_last_sent is not None and tariff_mod.tariff_key(wanted) == self._tariff_last_sent:
             return True
-        return tariff_mod.same_rates(wanted, tariff_mod.normalize(self.tariff))
+        return tariff_mod.same_tariff(wanted, tariff_mod.normalize(self.tariff))
 
     def _tariff_add_pending(self, wanted: dict[str, Any]) -> None:
         self._tariff_pending = [*self._tariff_pending, (time.monotonic(), wanted)][-TARIFF_PENDING_MAX:]
@@ -1561,7 +1566,7 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             if isinstance(actual, dict) and actual:
                 self.tariff, self.tariff_backend = actual, backend.label
-                if tariff_mod.same_rates(self._tariff_wanted, tariff_mod.normalize(actual)):
+                if tariff_mod.same_tariff(self._tariff_wanted, tariff_mod.normalize(actual)):
                     return True
         return False
 
@@ -1575,6 +1580,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _tariff_mismatch(self, backend: str) -> None:
         _LOGGER.warning("Tesla tariff written through %s, but the rates read back differ", backend)
         self._tariff_pending, self._tariff_check_at = [], None
+        # Tesla didn't take what was last sent: with only_if_changed, the same
+        # rates are sent again next time, not skipped as already sent.
+        self._tariff_last_sent = None
         issue_id = f"tariff_write_{self.config_entry.entry_id}"
         self._write_issues.add(issue_id)
         ir.async_create_issue(self.hass, DOMAIN, issue_id, is_fixable=False,
@@ -1588,10 +1596,13 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._tariff_wanted is None:
             return
         actual = tariff_mod.normalize(self.tariff)
-        if tariff_mod.same_rates(self._tariff_wanted, actual):
+        # Worked out once, not for each write it's compared with (same_tariff).
+        shows = tariff_mod.tariff_key(actual) if actual else None
+        if shows is not None and tariff_mod.tariff_key(self._tariff_wanted) == shows:
             self._tariff_matches()
             return
-        shown = [i for i, (_, rates) in enumerate(self._tariff_pending) if tariff_mod.same_rates(rates, actual)]
+        shown = [i for i, (_, rates) in enumerate(self._tariff_pending)
+                 if shows is not None and tariff_mod.tariff_key(rates) == shows]
         if shown:
             self._tariff_pending = self._tariff_pending[shown[-1] + 1:]
         if self._tariff_pending and self._tariff_pending[0][0] + TARIFF_PENDING_SECONDS <= time.monotonic():
@@ -1945,6 +1956,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"Powerwall update failed: {scrub(err)}") from err
 
         self.connection_path = self._connection_path(data)
+        if self.connection_path == PATH_SIGNED and data.get("full_read", True):
+            # This Powerwall (its DIN matched) answers at its LAN address.
+            await self._async_gateway_at_address()
         if data.get("local_ok"):
             self.last_local_read = dt_util.utcnow()
             if data.get("full_read", True) and data.get("control_source") == "local":
@@ -2356,7 +2370,11 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _check_cloud_writes(self, data: dict[str, Any]) -> None:
         """Compare cloud changes with the readings once Tesla had time to
-        apply them. Until they match, the cloud is read fresh each poll."""
+        apply them. Until they match, the cloud is read fresh each poll.
+        Only on full reads: a fast poll carries the settings of the last full
+        read, which can be from before the change."""
+        if not data.get("full_read", True):
+            return
         now = time.monotonic()
         for key, write in list(self.cloud_writes.items()):
             if now < write.check_at:
@@ -2465,6 +2483,28 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         the Powerwall's Wi-Fi."""
         return (self._conn_mode == MODE_V1R and self._key_refused_now and bool(self._gw_pwd)
                 and bool(self.follower_host))
+
+    async def _async_gateway_at_address(self) -> None:
+        """After a full reading over the signed connection at the LAN address
+        (the gateway's DIN matched): record the certificate it presents there,
+        once per load (a firmware update can renew it), so a DHCP discovery at
+        a new address is followed only to the same gateway; and drop the
+        repair for an address change that couldn't be confirmed."""
+        issue_id = f"gateway_address_changed_{self.config_entry.entry_id}"
+        if ir.async_get(self.hass).async_get_issue(DOMAIN, issue_id) is not None:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        if self._cert_tries <= 0:
+            return
+        self._cert_tries -= 1
+        fingerprint = await self.hass.async_add_executor_job(gateway.cert_fingerprint, self._host)
+        if not fingerprint:
+            return
+        self._cert_tries = 0
+        entry = self.config_entry
+        if fingerprint != entry.data.get(CONF_GATEWAY_CERT):
+            if entry.data.get(CONF_GATEWAY_CERT):
+                _LOGGER.info("%s: the gateway presents a new certificate (after a firmware update?)", self._log_name)
+            self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_GATEWAY_CERT: fingerprint})
 
     def _connection_path(self, data: dict[str, Any]) -> str:
         if not data.get("local_ok"):

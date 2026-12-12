@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Argomento base",
           "mqtt_commands": "Accetta comandi per le impostazioni",
           "mqtt_battery_commands": "Accetta comandi di controllo della batteria",
-          "mqtt_secret": "Segreto dei comandi (facoltativo)"
+          "mqtt_secret": "Segreto dei comandi"
         },
         "data_description": {
           "mqtt_base_topic": "I messaggi vanno a `base/power`, /battery, /energy, /settings, /status e /event/…. Lettere, cifre, _ e -, separati da /. Ogni Powerwall ne serve uno proprio.",
-          "mqtt_commands": "Modalità operativa, riserva di backup, ricarica dalla rete ed esportazione, da `base/cmd/…`, con gli stessi controlli delle entità. Richiede la pubblicazione attiva. Chiunque possa pubblicare sul tuo broker può usarli: limitalo con le regole di accesso del broker o imposta un segreto.",
+          "mqtt_commands": "Modalità operativa, riserva di backup, ricarica dalla rete ed esportazione, da `base/cmd/…`, con gli stessi controlli delle entità. Richiede la pubblicazione attiva. Chiunque possa pubblicare sul tuo broker può usarli: limitalo con le regole di accesso del broker e imposta un segreto.",
           "mqtt_battery_commands": "Controllo della batteria, carica e scarica fino a un livello, ripresa e backup massimo, con tutti i limiti delle azioni. Solo con i comandi per le impostazioni attivi. Leggi prima Sicurezza.",
-          "mqtt_secret": "Se impostato, un comando viene eseguito solo se il suo campo token corrisponde."
+          "mqtt_secret": "Con un segreto, ogni comando deve essere firmato con esso (HMAC-SHA256, come nella documentazione MQTT dell'integrazione); il segreto stesso non viene mai inviato. Obbligatorio per i comandi di controllo della batteria."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "Tesla non ha accettato quel refresh token. Potrebbe essere scaduto o usato da un'altra app: ottienine uno nuovo dalla tua app per i token. Il link di accesso non è cambiato.",
       "invalid_callback": "Questo non è un indirizzo di accesso del link qui sopra. Incolla l'indirizzo completo `tesla://auth/callback?code=…` di questo link (un link precedente non funziona più), oppure un refresh token. Il link non è cambiato.",
       "invalid_base_topic": "Usa lettere, cifre, _ e -, separati da / (niente spazi, + o #, e nessuna / all'inizio o alla fine).",
-      "base_topic_in_use": "Un'altra Powerwall pubblica già con questo argomento base."
+      "base_topic_in_use": "Un'altra Powerwall pubblica già con questo argomento base.",
+      "secret_required": "I comandi di controllo della batteria richiedono un segreto dei comandi."
     },
     "abort": {
       "no_sites": "Nessuna Powerwall trovata su questo account Tesla. Accedi con l'account Tesla proprietario della Powerwall (quello che la mostra nell'app Tesla).",
@@ -1045,6 +1046,15 @@
     },
     "off_grid_daily_limit": {
       "message": "Il tempo fuori rete consentito oggi per limitare il solare ({minutes} min) è esaurito."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "La riserva di backup non è stata letta dal gateway, quindi la scarica non può fermarsi lì. Riprova quando il gateway risponde, oppure imposta min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "La riserva di backup non è stata letta dal gateway, quindi il funzionamento off-grid non può ricollegarsi a quel livello. Riprova quando il gateway risponde, oppure imposta min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Il livello della batteria non è stato letto di recente dal gateway, quindi il livello di ricollegamento non può essere verificato. Riprova quando il gateway risponde."
     }
   },
   "services": {
@@ -1446,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla ha salvato una tariffa diversa",
-      "description": "La tariffa è stata inviata tramite {backend}, ma i prezzi restituiti da Tesla sono diversi. Controlla la tariffa nell'app Tesla; questo avviso scompare quando Tesla mostra i prezzi inviati."
+      "description": "La tariffa è stata inviata tramite {backend}, ma i prezzi restituiti da Tesla, o gli orari in cui si applicano, sono diversi. Controlla la tariffa nell'app Tesla; questo avviso scompare quando Tesla mostra la tariffa inviata."
     },
     "powerwall_follower_hidden": {
       "title": "Un Powerwall 3 manca dalle letture",
@@ -1475,6 +1485,14 @@
     "wrong_gateway": {
       "title": "Un'altra Powerwall risponde all'indirizzo di {name}",
       "description": "Il gateway all'indirizzo impostato per {name} è un'altra Powerwall (il suo identificativo non corrisponde), per esempio dopo che il router ha dato l'indirizzo a un altro dispositivo. Non si legge nulla da esso né gli si invia nulla. Imposta l'indirizzo giusto in **Riconfigura** (un indirizzo fisso o una prenotazione DHCP per il gateway lo evita). Questo avviso sparisce quando il gateway di {name} risponde di nuovo lì."
+    },
+    "mqtt_battery_secret": {
+      "title": "I comandi della batteria via MQTT richiedono un segreto",
+      "description": "I comandi di controllo della batteria via MQTT sono attivi per {name}, ma non è impostato un segreto dei comandi, quindi vengono rifiutati (`secret_required`): chiunque potesse pubblicare sul broker potrebbe scaricare o caricare la batteria. Imposta un segreto dei comandi nelle opzioni dell'integrazione (**Configura → MQTT**) e firma i comandi con esso (vedi la documentazione MQTT dell'integrazione), oppure disattiva i comandi di controllo della batteria. I comandi delle impostazioni funzionano comunque."
+    },
+    "gateway_address_changed": {
+      "title": "Il gateway di {name} potrebbe avere un nuovo indirizzo",
+      "description": "Un dispositivo con l'indirizzo di rete (MAC) del gateway di {name} è comparso a un nuovo indirizzo IP, ma non ha potuto dimostrare di essere questo gateway: non presenta il certificato che il gateway aveva al suo indirizzo, oppure non ne era ancora stato registrato nessuno. Quindi l'indirizzo non è stato cambiato e la password del gateway non è stata inviata lì. Se il gateway si è davvero spostato, imposta il nuovo indirizzo in **Riconfigura** (un indirizzo fisso o una prenotazione DHCP per il gateway lo evita). Questo avviso sparisce quando il gateway di {name} risponde di nuovo al suo indirizzo."
     }
   },
   "selector": {
@@ -1621,7 +1639,8 @@
         "completed": "tempo scaduto",
         "min_soc": "batteria al livello di ricollegamento",
         "requested": "ricollegamento richiesto",
-        "reconnected_elsewhere": "ricollegato altrove"
+        "reconnected_elsewhere": "ricollegato altrove",
+        "no_reading": "nessuna lettura recente della batteria"
       }
     },
     "site_limit_direction": {

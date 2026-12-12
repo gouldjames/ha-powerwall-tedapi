@@ -347,13 +347,13 @@
           "mqtt_base_topic": "Tópico base",
           "mqtt_commands": "Aceitar comandos de configuração",
           "mqtt_battery_commands": "Aceitar comandos de controle da bateria",
-          "mqtt_secret": "Segredo dos comandos (opcional)"
+          "mqtt_secret": "Segredo dos comandos"
         },
         "data_description": {
           "mqtt_base_topic": "As mensagens vão para `base/power`, /battery, /energy, /settings, /status e /event/…. Letras, dígitos, _ e -, separados por /. Cada Powerwall precisa do seu.",
-          "mqtt_commands": "Modo de operação, reserva de backup, carga pela rede e exportação, por `base/cmd/…`, com as mesmas verificações das entidades. Precisa da publicação ligada. Qualquer um que consiga publicar no seu broker pode usá-los: restrinja com as regras de acesso do broker, ou defina um segredo.",
+          "mqtt_commands": "Modo de operação, reserva de backup, carga pela rede e exportação, por `base/cmd/…`, com as mesmas verificações das entidades. Precisa da publicação ligada. Qualquer um que consiga publicar no seu broker pode usá-los: restrinja com as regras de acesso do broker, e defina um segredo.",
           "mqtt_battery_commands": "Despacho da bateria, carregar e descarregar até um nível, retomar e backup máximo, com todos os limites das ações. Só com os comandos de configuração ligados. Leia Segurança antes.",
-          "mqtt_secret": "Se definido, um comando só roda se o campo token dele coincidir."
+          "mqtt_secret": "Com um segredo, todo comando precisa ser assinado com ele (HMAC-SHA256, como na documentação MQTT da integração); o segredo em si nunca é enviado. Obrigatório para comandos de controle da bateria."
         }
       },
       "cloud_backup": {
@@ -415,7 +415,8 @@
       "invalid_token": "A Tesla não aceitou esse refresh token. Ele pode ter expirado ou sido usado por outro app: pegue um novo no seu app de tokens. O link de login não mudou.",
       "invalid_callback": "Esse não é um endereço de login do link acima. Cole o endereço completo `tesla://auth/callback?code=…` deste link (um link mais antigo não funciona mais), ou um refresh token. O link não mudou.",
       "invalid_base_topic": "Use letras, dígitos, _ e -, separados por / (sem espaços, + ou #, e sem / no início ou no fim).",
-      "base_topic_in_use": "Outro Powerwall já publica com este tópico base."
+      "base_topic_in_use": "Outro Powerwall já publica com este tópico base.",
+      "secret_required": "Comandos de controle da bateria precisam de um segredo dos comandos."
     },
     "abort": {
       "no_sites": "Nenhuma Powerwall foi encontrada nesta conta Tesla. Entre com a conta Tesla dona da Powerwall (a que a mostra no app da Tesla).",
@@ -1045,6 +1046,15 @@
     },
     "off_grid_daily_limit": {
       "message": "O tempo fora da rede permitido hoje para limitar a solar ({minutes} min) se esgotou."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "A reserva de backup não foi lida do gateway, então a descarga não pode parar nela. Tente de novo quando o gateway responder, ou informe min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "A reserva de backup não foi lida do gateway, então o período fora da rede não pode reconectar nela. Tente de novo quando o gateway responder, ou informe min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "O nível da bateria não foi lido do gateway recentemente, então o nível de reconexão não pode ser verificado. Tente de novo quando o gateway responder."
     }
   },
   "services": {
@@ -1446,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "A Tesla salvou outra tarifa",
-      "description": "A tarifa foi enviada por {backend}, mas os preços que a Tesla retorna são diferentes. Confira a tarifa no app da Tesla; este aviso some quando a Tesla mostrar os preços enviados."
+      "description": "A tarifa foi enviada por {backend}, mas os preços que a Tesla retorna, ou os horários em que valem, são diferentes. Confira a tarifa no app da Tesla; este aviso some quando a Tesla mostrar a tarifa enviada."
     },
     "powerwall_follower_hidden": {
       "title": "Um Powerwall 3 está faltando nas leituras",
@@ -1475,6 +1485,14 @@
     "wrong_gateway": {
       "title": "Outro Powerwall responde no endereço de {name}",
       "description": "O gateway no endereço definido para {name} é outro Powerwall (o identificador não confere), por exemplo depois que o roteador deu o endereço a outro dispositivo. Nada é lido dele nem enviado a ele. Defina o endereço certo em **Reconfigurar** (um endereço fixo ou uma reserva DHCP para o gateway evita isso). Este aviso some quando o gateway de {name} voltar a responder lá."
+    },
+    "mqtt_battery_secret": {
+      "title": "Comandos de bateria por MQTT precisam de um segredo",
+      "description": "Os comandos de controle da bateria por MQTT estão ligados para {name}, mas nenhum segredo dos comandos está definido, então eles são recusados (`secret_required`): qualquer um que conseguisse publicar no broker poderia descarregar ou carregar a bateria. Defina um segredo dos comandos nas opções da integração (**Configurar → MQTT**) e assine os comandos com ele (veja a documentação MQTT da integração), ou desligue os comandos de controle da bateria. Os comandos de ajustes continuam funcionando."
+    },
+    "gateway_address_changed": {
+      "title": "O gateway de {name} pode ter um endereço novo",
+      "description": "Um dispositivo com o endereço de rede (MAC) do gateway de {name} apareceu em um endereço IP novo, mas não conseguiu mostrar que é este gateway: ele não apresenta o certificado que o gateway tinha no seu endereço, ou nenhum tinha sido registrado ainda. Por isso o endereço não foi mudado e a senha do gateway não foi enviada para lá. Se o gateway mudou mesmo, defina o endereço novo em **Reconfigurar** (um endereço fixo ou uma reserva DHCP para o gateway evita isso). Este aviso some quando o gateway de {name} voltar a responder no seu endereço."
     }
   },
   "selector": {
@@ -1621,7 +1639,8 @@
         "completed": "tempo esgotado",
         "min_soc": "bateria no nível de reconexão",
         "requested": "reconexão solicitada",
-        "reconnected_elsewhere": "reconectado em outro lugar"
+        "reconnected_elsewhere": "reconectado em outro lugar",
+        "no_reading": "sem leitura recente da bateria"
       }
     },
     "site_limit_direction": {

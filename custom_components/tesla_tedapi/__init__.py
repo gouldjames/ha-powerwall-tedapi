@@ -44,8 +44,12 @@ from .const import (
     ATTR_TOU_SETTINGS,
     CALIBRATION_DELAY_MAX_HOURS,
     CONF_FLEET_SERVER,
+    CONF_GATEWAY_CERT,
     CONF_MACS,
+    CONF_MQTT_BATTERY_COMMANDS,
+    CONF_MQTT_COMMANDS,
     CONF_MQTT_PUBLISH,
+    CONF_MQTT_SECRET,
     CONF_OAUTH_TOKEN,
     DISPATCH_MAX_SECONDS,
     DISPATCH_MAX_WATTS,
@@ -383,6 +387,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> bo
     await hass.async_add_executor_job(mask_library_logs)
     coordinator = TedapiCoordinator(hass, entry)
     await coordinator.async_load_state()
+    saved_run = await off_grid_store(hass, entry.entry_id).async_load()
+    if isinstance(saved_run, dict) and saved_run.get("started"):
+        # An off-grid run saved before the restart: the first reading must not
+        # count it as a grid outage before the run is loaded.
+        coordinator.intentional_off_grid = lambda: True
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryNotReady:
@@ -410,8 +419,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> bo
     if (off_grid := entry.runtime_data.off_grid) is not None:
         await off_grid.async_load()
         coordinator.intentional_off_grid = lambda: off_grid.intentional
+    else:
+        coordinator.intentional_off_grid = lambda: False
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    _sync_mqtt_secret_issue(hass, entry)
     if entry.options.get(CONF_MQTT_PUBLISH):
         # Imported only with the option on: no MQTT needed otherwise.
         from .mqtt_bridge import MqttBridge  # noqa: PLC0415
@@ -501,7 +513,7 @@ def _async_remove_unit_devices(hass: HomeAssistant, entry: TedapiConfigEntry,
 
 # Entry data updated by the integration itself (a refreshed token, the
 # account's region server, the gateway's MACs): saved without a reload.
-SELF_UPDATED = (CONF_OAUTH_TOKEN, CONF_FLEET_SERVER, CONF_MACS)
+SELF_UPDATED = (CONF_OAUTH_TOKEN, CONF_FLEET_SERVER, CONF_MACS, CONF_GATEWAY_CERT)
 
 
 def _without_token(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -550,6 +562,20 @@ async def async_unload_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> b
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
+def _sync_mqtt_secret_issue(hass: HomeAssistant, entry: TedapiConfigEntry) -> None:
+    """A repair while MQTT battery commands are on without a secret (set up
+    before one was required): they are refused until one is set."""
+    options = entry.options
+    issue = f"mqtt_battery_secret_{entry.entry_id}"
+    if (options.get(CONF_MQTT_PUBLISH) and options.get(CONF_MQTT_COMMANDS)
+            and options.get(CONF_MQTT_BATTERY_COMMANDS) and not str(options.get(CONF_MQTT_SECRET) or "").strip()):
+        ir.async_create_issue(hass, DOMAIN, issue, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                              translation_key="mqtt_battery_secret",
+                              translation_placeholders={"name": scrub(entry.title)})
+    else:
+        ir.async_delete_issue(hass, DOMAIN, issue)
+
+
 async def async_remove_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> None:
     """Forget the saved alert times, export rule and off-grid run, and clear
     the retained MQTT messages. The key and the Tesla sign-in stay in the
@@ -557,6 +583,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> N
     await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}").async_remove()
     await off_grid_store(hass, entry.entry_id).async_remove()
     ir.async_delete_issue(hass, DOMAIN, f"mqtt_unavailable_{entry.entry_id}")
+    ir.async_delete_issue(hass, DOMAIN, f"mqtt_battery_secret_{entry.entry_id}")
+    ir.async_delete_issue(hass, DOMAIN, f"gateway_address_changed_{entry.entry_id}")
     if entry.options.get(CONF_MQTT_PUBLISH):
         from .mqtt_bridge import async_clear, base_topic  # noqa: PLC0415
 

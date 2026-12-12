@@ -203,10 +203,86 @@ def as_tesla_stores(norm: dict[str, Any]) -> dict[tuple[str, str, str], float]:
 
 def same_rates(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
     """Whether two normalised tariffs have the same buy and sell rates, once
-    Tesla's own changes are allowed for (see as_tesla_stores)."""
+    Tesla's own changes are allowed for (see as_tesla_stores). The periods'
+    times aren't compared: see same_tariff."""
     if not a or not b:
         return False
     return as_tesla_stores(a) == as_tesla_stores(b)
+
+
+def _intervals(rng: dict[str, Any]) -> list[tuple[int, int]]:
+    """The minutes of the day a range covers, as [from, to) intervals (see
+    _minutes)."""
+    start = rng.get("fromHour", 0) * 60 + rng.get("fromMinute", 0)
+    end = rng.get("toHour", 0) * 60 + rng.get("toMinute", 0)
+    if start == end:
+        return [(0, 1440)]
+    if start < end:
+        return [(start, end)]
+    return [(start, 1440), (0, end)]  # over midnight
+
+
+def _week(season_name: str, season: dict[str, Any],
+          table: dict[str, dict[str, float]]) -> tuple[tuple[tuple[int, float], ...], ...]:
+    """For each day of the week, the rate from each minute on, merged:
+    ((minute, rate), ...), with periods owned as _day_owners owns them."""
+    ranges = [(period, _days(rng), _intervals(rng))
+              for period, rngs in season["periods"].items() for rng in rngs]
+    week = []
+    for weekday in range(7):
+        on_day = [(period, spans) for period, days, spans in ranges if weekday in days]
+        cuts = sorted({0, 1440, *(edge for _, spans in on_day for span in spans for edge in span)})
+        day: list[tuple[int, float]] = []
+        for first in cuts[:-1]:
+            # The first range listed that covers the stretch owns it.
+            owner = next((period for period, spans in on_day
+                          if any(lo <= first < hi for lo, hi in spans)), None)
+            rate = _period_rate(table, season_name, owner) or 0.0
+            if not day or day[-1][1] != rate:
+                day.append((first, rate))
+        week.append(tuple(day))
+    return tuple(week)
+
+
+def _schedules(norm: dict[str, Any]) -> dict[str, dict[tuple[int, int, int, int], tuple[Any, ...]]]:
+    """What each side charges at each minute of each day of the week, by
+    season dates, with the rates as Tesla keeps them (as_tesla_stores):
+    {side: {(from month, from day, to month, to day): weeks}}. Not by name,
+    and without seasons that have no dates (never in force) or charge
+    nothing, so only a change Tesla would act on shows."""
+    tables: dict[str, dict[str, dict[str, float]]] = {"buy": {}, "sell": {}}
+    for (side, season, period), rate in as_tesla_stores(norm).items():
+        tables[side].setdefault(season, {})[period] = rate
+    out: dict[str, dict[tuple[int, int, int, int], tuple[Any, ...]]] = {}
+    for side, table in tables.items():
+        seasons, _ = _side(norm, side)
+        found: dict[tuple[int, int, int, int], list[Any]] = {}
+        for name, season in seasons.items():
+            if not season["from_month"] or not season["to_month"]:
+                continue
+            week = _week(name, season, table)
+            if any(rate for day in week for _, rate in day):
+                bounds = (season["from_month"], season["from_day"], season["to_month"], season["to_day"])
+                found.setdefault(bounds, []).append(week)
+        out[side] = {bounds: tuple(sorted(weeks)) for bounds, weeks in found.items()}
+    return out
+
+
+def tariff_key(norm: dict[str, Any]) -> tuple[Any, ...]:
+    """What a write is compared by: the rates (same_rates) and when each
+    applies (same_tariff)."""
+    return as_tesla_stores(norm), _schedules(norm)
+
+
+def same_tariff(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    """Whether two normalised tariffs charge the same at every minute: the
+    same rates (same_rates) in the same periods at the same times. How Tesla
+    lays the times out (ranges split, joined or reordered, zero fields left
+    out, seasons without dates) doesn't count; a period moved to other hours
+    or days does."""
+    if not a or not b:
+        return False
+    return tariff_key(a) == tariff_key(b)
 
 
 def _more(items: list[str], what: str) -> list[str]:

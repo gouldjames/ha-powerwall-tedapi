@@ -12,11 +12,20 @@ permissions: {}
 jobs:
   hassfest:
     runs-on: ubuntu-latest
+    # Read access, for the checkout of a private copy (a public repository
+    # is readable without it).
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
+    # The HACS action can only validate public repositories: skipped on a
+    # private copy rather than failing there. A scheduled run's event has no
+    # repository details, so the nightly check runs in the upstream
+    # repository only.
+    if: ${{ github.event_name == 'schedule' && github.repository == 'cnapagoda/ha-powerwall-tedapi' || github.event_name != 'schedule' && !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
