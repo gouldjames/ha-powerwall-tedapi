@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Tesla tariff: with `only_if_changed`, rates Tesla never showed (the **Tesla tariff not applied** repair) are sent again on the next call, not skipped as already sent.
+- A change made through the cloud backup is checked only against a full reading. With fast power polling, a power-only reading carried the setting from before the change and could raise the mismatch repair for a change Tesla had applied.
+
 ## 2.9.1
 
 - **Home Assistant 2026.1 or newer is required** (was 2025.11).

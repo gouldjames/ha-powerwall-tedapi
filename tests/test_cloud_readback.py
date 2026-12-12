@@ -11,13 +11,14 @@ import pytest
 from custom_components.tesla_tedapi.const import DOMAIN
 
 from .conftest import cloud, local
+from .test_polling_and_cloud import _poll
 from .test_storm import ACCOUNT, V1R, _eid, _refresh, _setup
 
 
-async def _entry_with_failing_local_writes(hass: HomeAssistant, fake_powerwall):
+async def _entry_with_failing_local_writes(hass: HomeAssistant, fake_powerwall, options: dict | None = None):
     """Readings stay local; every local write fails, so changes go through
     the Owner API backup."""
-    entry = await _setup(hass, {**V1R, **ACCOUNT})
+    entry = await _setup(hass, {**V1R, **ACCOUNT}, options)
     pw = local(fake_powerwall)
     for name in ("set_mode", "set_reserve", "set_grid_charging", "set_grid_export"):
         setattr(pw, name, lambda *_a, **_k: None)
@@ -178,3 +179,23 @@ async def test_wifi_without_cloud_cannot_write(hass: HomeAssistant, fake_powerwa
     with pytest.raises(HomeAssistantError) as err:
         await hass.async_add_executor_job(entry.runtime_data.coordinator._set_reserve, 40)
     assert err.value.translation_key == "settings_need_control"
+
+
+async def test_fast_polls_dont_check_cloud_writes(hass: HomeAssistant, fake_powerwall) -> None:
+    """A fast poll carries the settings of the last full read, from before
+    Tesla applied the change: it must not decide the change failed."""
+    entry, pw = await _entry_with_failing_local_writes(hass, fake_powerwall, {"power_interval": 5})
+    coordinator = entry.runtime_data.coordinator
+    await _set_reserve(hass, 95)
+    assert "reserve" in coordinator.cloud_writes
+    pw.settings["reserve"] = 95.0  # applied now, after the last full read
+    _due(entry, give_up=True)
+    await _poll(hass, entry)
+    assert coordinator.data["full_read"] is False and coordinator.data["reserve"] != 95
+    assert "reserve" in coordinator.cloud_writes
+    assert _issue(hass, entry, "reserve") is None
+    coordinator._full_at -= 60  # the next full read
+    await _poll(hass, entry)
+    assert coordinator.data["full_read"] is True
+    assert coordinator.cloud_writes == {}
+    assert _issue(hass, entry, "reserve") is None

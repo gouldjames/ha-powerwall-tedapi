@@ -1575,6 +1575,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _tariff_mismatch(self, backend: str) -> None:
         _LOGGER.warning("Tesla tariff written through %s, but the rates read back differ", backend)
         self._tariff_pending, self._tariff_check_at = [], None
+        # Tesla didn't take what was last sent: with only_if_changed, the same
+        # rates are sent again next time, not skipped as already sent.
+        self._tariff_last_sent = None
         issue_id = f"tariff_write_{self.config_entry.entry_id}"
         self._write_issues.add(issue_id)
         ir.async_create_issue(self.hass, DOMAIN, issue_id, is_fixable=False,
@@ -2356,7 +2359,11 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _check_cloud_writes(self, data: dict[str, Any]) -> None:
         """Compare cloud changes with the readings once Tesla had time to
-        apply them. Until they match, the cloud is read fresh each poll."""
+        apply them. Until they match, the cloud is read fresh each poll.
+        Only on full reads: a fast poll carries the settings of the last full
+        read, which can be from before the change."""
+        if not data.get("full_read", True):
+            return
         now = time.monotonic()
         for key, write in list(self.cloud_writes.items()):
             if now < write.check_at:

@@ -140,7 +140,7 @@ response_variable: result
 | `read_back: full` (default) | Read the tariff back for up to 25 seconds. |
 | `read_back: once` | One read after 15 seconds. Use this for scheduled writes. |
 | `read_back: none` | No read; the next tariff read confirms it. |
-| `only_if_changed: true` | Skip the write when these are the rates last sent, or the ones Tesla already shows. Good for automations that run every 30 minutes. |
+| `only_if_changed: true` | Skip the write when these are the rates last sent, or the ones Tesla already shows. Good for automations that run every 30 minutes. Rates Tesla never showed (the repair) are sent again. |
 
 The response's `status`:
 

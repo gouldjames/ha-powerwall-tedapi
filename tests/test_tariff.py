@@ -514,6 +514,26 @@ async def test_only_if_changed(hass: HomeAssistant, fake_powerwall) -> None:
     assert entry.runtime_data.coordinator._tariff_pending
 
 
+async def test_only_if_changed_sends_again_after_a_mismatch(hass: HomeAssistant, fake_powerwall) -> None:
+    """Rates Tesla never showed (the repair) are not skipped as already sent:
+    the next only_if_changed call sends them again."""
+    entry = await _setup(hass, {**V1R, **ACCOUNT}, {"tesla_tariff": True})
+    coordinator = entry.runtime_data.coordinator
+    pw = cloud(fake_powerwall)
+    tariff_writes = lambda: [w for w in pw.writes if w[0] == "tariff"]  # noqa: E731
+    fake_powerwall.tariff_applied = TARIFF  # Tesla keeps showing the old rates
+    resp = await _call(hass, "set_tariff", tou_settings={"tariff_content_v2": V2}, dry_run=False,
+                       only_if_changed=True)
+    assert resp["status"] == "pending" and len(tariff_writes()) == 1
+    _overdue(coordinator)
+    await coordinator.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"tariff_write_{entry.entry_id}") is not None
+    assert coordinator._tariff_last_sent is None
+    resp = await _call(hass, "set_tariff", tou_settings={"tariff_content_v2": V2}, dry_run=False,
+                       only_if_changed=True)
+    assert resp["status"] == "pending" and len(tariff_writes()) == 2
+
+
 async def test_new_writes_dont_postpone_the_pending_check(hass: HomeAssistant, fake_powerwall) -> None:
     """Owner API, a write every 30 minutes: the check stays 35 minutes after
     the oldest unconfirmed write; Tesla showing an earlier write of ours
