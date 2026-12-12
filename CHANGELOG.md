@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Safety:** an off-grid run is saved before the command is sent. A restart while the contactor moves, or a request that was refused (its answer may have been lost) or not confirmed and couldn't be taken back, no longer leaves the house off-grid with nothing watching it: the run is picked up, reconnects at its end time or reconnect level, and isn't counted as a grid outage. A request the gateway never showed taking effect is dropped without an `off_grid_ended` event.
 - **Safety:** an off-grid run with a reconnect level no longer goes on blind. It starts only on a recent battery level (one extra read is tried), and reconnects (`reason: no_reading`) once the level hasn't been read for 10 minutes, or 3 polling intervals if longer. Its checks, and the retry of a failed reconnect, now also run every minute while polls fail.
 - **Safety:** a discharge (`dispatch_battery_power`, `discharge_only`, and over MQTT) that should stop at the backup reserve, and an off-grid run without `min_soc`, are refused while the reserve hasn't been read. Before, they ran with no floor at all. Pass `min_soc` to run anyway.
 - Tesla tariff: with `only_if_changed`, rates Tesla never showed (the **Tesla tariff not applied** repair) are sent again on the next call, not skipped as already sent.

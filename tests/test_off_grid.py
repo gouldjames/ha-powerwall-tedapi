@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.tesla_tedapi.const import DOMAIN, EVENT_OFF_GRID_ENDED
+from custom_components.tesla_tedapi.const import DOMAIN, EVENT_GRID_OUTAGE, EVENT_OFF_GRID_ENDED
 
 from .conftest import DIN, local
 from .test_storm import V1R, WIFI, _eid, _refresh, _setup
@@ -103,12 +103,70 @@ async def test_go_off_grid_needs_a_known_reserve(hass: HomeAssistant, fake_power
     assert entry.runtime_data.off_grid.state.min_soc == 30
 
 
-async def test_go_off_grid_refused_by_gateway(hass: HomeAssistant, fake_powerwall) -> None:
-    await _setup(hass, V1R)
+async def test_go_off_grid_refused_by_gateway(hass: HomeAssistant, fake_powerwall, hass_storage) -> None:
+    """Refused: taken back all the same (the answer may have been lost). The
+    take-back refused too, the request is watched until the grid shows it
+    never went off, then dropped without an event."""
+    entry = await _setup(hass, V1R)
+    events = async_capture_events(hass, EVENT_OFF_GRID_ENDED)
     fake_powerwall.contactor_answers = False
+    fake_powerwall.contactor_moves = False
     with pytest.raises(HomeAssistantError):
         await _go(hass)
+    assert _islands(fake_powerwall) == [("island", 6), ("island", 1)]
+    session = entry.runtime_data.off_grid
+    assert session.state is not None and session.state.confirmed is False
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}.off_grid"]["data"]["confirmed"] is False
+    with patch("custom_components.tesla_tedapi.off_grid.CONTACTOR_WAIT_SECONDS", 0):
+        await _refresh(hass, entry)
+    assert session.state is None and session.last_end_reason is None
     assert _grid_attrs(hass)["off_grid_run"] is False
+    assert f"{DOMAIN}.{entry.entry_id}.off_grid" not in hass_storage
+    assert events == []
+
+
+async def test_lost_answer_is_watched_as_a_run(hass: HomeAssistant, fake_powerwall) -> None:
+    """The gateway went off-grid but its answer, and the take-back, were
+    lost: the request becomes a watched run once the grid shows off, and
+    reconnects at its reconnect level."""
+    entry = await _setup(hass, V1R)
+    events = async_capture_events(hass, EVENT_OFF_GRID_ENDED)
+    pw = local(fake_powerwall)
+
+    def lost(confirm=False):
+        fake_powerwall.grid = "DOWN"
+        raise ConnectionError("no answer")
+
+    with patch.object(pw, "go_off_grid", side_effect=lost), \
+            patch.object(pw, "reconnect_grid", side_effect=ConnectionError("no answer")), \
+            pytest.raises(HomeAssistantError):
+        await _go(hass, min_soc=40)
+    session = entry.runtime_data.off_grid
+    assert session.state is not None and session.state.confirmed is False
+    await _refresh(hass, entry)
+    assert session.state.confirmed is True
+    fake_powerwall.soe = 42.0  # 39 % on the app scale
+    await _refresh(hass, entry)
+    assert session.state is None
+    assert [e.data["reason"] for e in events] == ["min_soc"]
+
+
+async def test_failed_take_back_raises_no_repair(hass: HomeAssistant, fake_powerwall) -> None:
+    """A request the gateway never showed taking effect, at its end time
+    with the reconnect refused: retried, without the repair that says the
+    house runs on the battery."""
+    entry = await _setup(hass, V1R)
+    fake_powerwall.contactor_answers = False
+    fake_powerwall.contactor_moves = False
+    with pytest.raises(HomeAssistantError):
+        await _go(hass, duration_minutes=30)
+    session = entry.runtime_data.off_grid
+    session.state.ends = dt_util.utcnow() - timedelta(seconds=1)
+    entry.runtime_data.coordinator.data["local_ok"] = False  # the grid's state unknown
+    session._check()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert session.state is not None and session._retry_at is not None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"off_grid_reconnect_failed_{entry.entry_id}") is None
 
 
 async def test_go_off_grid_not_confirmed_is_taken_back(hass: HomeAssistant, fake_powerwall) -> None:
@@ -376,3 +434,61 @@ async def test_minute_check_retries_a_failed_reconnect(hass: HomeAssistant, fake
     session._retry_at = 0
     await _tick(hass)
     assert session.state is None and session.last_end_reason == "completed"
+
+
+def _saved(entry: MockConfigEntry, hass_storage, seconds_ago: float, **extra) -> None:
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.off_grid"] = {
+        "version": 1, "key": f"{DOMAIN}.{entry.entry_id}.off_grid", "data": {
+            "started": (dt_util.utcnow() - timedelta(seconds=seconds_ago)).isoformat(), "ends": None,
+            "min_soc": 20.0, "curtailment": False, **extra}}
+
+
+async def _load(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_run_is_saved_before_the_command(hass: HomeAssistant, fake_powerwall, hass_storage) -> None:
+    entry = await _setup(hass, V1R)
+    key = f"{DOMAIN}.{entry.entry_id}.off_grid"
+    pw = local(fake_powerwall)
+    seen = []
+    original = pw.go_off_grid
+    pw.go_off_grid = lambda confirm=False: seen.append(dict(hass_storage[key]["data"])) or original(confirm)
+    await _go(hass, min_soc=30)
+    assert seen and seen[0]["confirmed"] is False and seen[0]["min_soc"] == 30
+    assert "confirmed" not in hass_storage[key]["data"]  # confirmed once the grid showed off
+
+
+async def test_restart_while_the_contactor_moved(hass: HomeAssistant, fake_powerwall, hass_storage) -> None:
+    """Home Assistant stopped between the command and its confirmation: the
+    run is picked up and watched, and not counted as a grid outage."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DIN, data=V1R, minor_version=2, title="Powerwall")
+    _saved(entry, hass_storage, 20, confirmed=False)
+    fake_powerwall.grid = "DOWN"
+    outages = async_capture_events(hass, EVENT_GRID_OUTAGE)
+    await _load(hass, entry)
+    state = entry.runtime_data.off_grid.state
+    assert state is not None and state.confirmed is True and state.min_soc == 20.0
+    assert "confirmed" not in hass_storage[f"{DOMAIN}.{entry.entry_id}.off_grid"]["data"]
+    assert outages == []
+    assert entry.runtime_data.coordinator.outages.summary(dt_util.utcnow())["total_count"] == 0
+
+
+@pytest.mark.parametrize(("seconds_ago", "watched"), [(20, True), (600, False)])
+async def test_restart_before_the_contactor_moved(hass: HomeAssistant, fake_powerwall, hass_storage,
+                                                  seconds_ago, watched) -> None:
+    """Still on the grid at the restart: watched while the contactor may
+    still open, else dropped without an event."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DIN, data=V1R, minor_version=2, title="Powerwall")
+    _saved(entry, hass_storage, seconds_ago, confirmed=False)
+    events = async_capture_events(hass, EVENT_OFF_GRID_ENDED)
+    await _load(hass, entry)
+    session = entry.runtime_data.off_grid
+    assert (session.state is not None) is watched
+    assert events == []
+    if watched:
+        fake_powerwall.grid = "DOWN"  # it opened after all
+        await _refresh(hass, entry)
+        assert session.state.confirmed is True

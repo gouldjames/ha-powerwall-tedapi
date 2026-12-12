@@ -48,8 +48,8 @@ The integration helps:
 - It refuses unless the Powerwall is on the grid and the battery is above the reconnect level (default: the backup reserve; without `min_soc` it also refuses while the reserve hasn't been read). The battery level must be recent (one extra read is tried).
 - While off-grid, if the battery level hasn't been read for 10 minutes (or 3 polling intervals, if longer), the reconnect level can't be checked: it reconnects (`reason: no_reading`) rather than let the house drain the battery unseen.
 - `confirm: true` is required.
-- If the gateway doesn't report the switch within 90 seconds, it sends a reconnect and fails, so the contactor can't open later on.
-- The run is saved, so the reconnect still happens after a restart. A failed reconnect is retried every minute, with a repair.
+- If the gateway refuses the command, or doesn't report the switch within 90 seconds, it sends a reconnect and fails, so the contactor can't open later on. If that reconnect fails too, the request is watched like a run (it reconnects at its end time or reconnect level) until the gateway shows the grid stayed on.
+- The run is saved before the command is sent, so the reconnect still happens after a restart, even one while the contactor moves, and the switch isn't counted as a grid outage. A failed reconnect is retried every minute, with a repair.
 
 ## Max backup
 

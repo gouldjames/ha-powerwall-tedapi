@@ -61,6 +61,10 @@ class OffGridState:
     ends: datetime | None
     min_soc: float | None
     curtailment: bool = False
+    # False while the gateway hasn't shown the grid off since the command:
+    # saved before it is sent, so a restart, or a request that couldn't be
+    # taken back, doesn't leave the house off-grid with nothing watching it.
+    confirmed: bool = True
 
 
 class OffGridSession:
@@ -109,7 +113,7 @@ class OffGridSession:
         today = dt_util.as_local(now).date().isoformat()
         used = self._curtailed[1] if self._curtailed and self._curtailed[0] == today else 0.0
         s = self.state
-        if s is not None and s.curtailment:
+        if s is not None and s.curtailment and s.confirmed:
             since = max(s.started, dt_util.start_of_local_day(dt_util.as_local(now).date()))
             used += max(0.0, (now - since).total_seconds())
         return used
@@ -190,28 +194,37 @@ class OffGridSession:
                     translation_placeholders={"minutes": str(limit // 60)},
                 )
 
+        def run() -> OffGridState:
+            now = dt_util.utcnow()
+            ends = now + timedelta(minutes=minutes) if minutes else None
+            if left is not None:
+                ends = min(ends or now + timedelta(seconds=left), now + timedelta(seconds=left))
+            return OffGridState(now, ends, min_soc, curtailment)
+
+        pending = run()
+        pending.confirmed = False
         self.starting = True
         try:
-            result = await self.coordinator.async_send_island(True)
+            # Saved before the command: if Home Assistant stops while the
+            # contactor moves, the run is picked up after the restart.
+            await self._store.async_save(self._state_to_save(pending))
+            try:
+                result = await self.coordinator.async_send_island(True)
+            except HomeAssistantError:
+                # Refused, or the answer was lost: take it back all the same.
+                await self._async_take_back(pending)
+                raise
             status = await self._async_wait(lambda s: s != "UP")
         finally:
             self.starting = False
         if status is None:
-            # Take the request back, so the contactor doesn't open later on.
-            try:
-                await self.coordinator.async_send_island(False)
-            except HomeAssistantError as err:
-                _LOGGER.warning("Could not take back the off-grid request: %s", scrub(err))
+            await self._async_take_back(pending)
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="off_grid_not_confirmed")
 
-        now = dt_util.utcnow()
-        ends = now + timedelta(minutes=minutes) if minutes else None
-        if left is not None:
-            ends = min(ends or now + timedelta(seconds=left), now + timedelta(seconds=left))
         self._cancel_timers()
-        self.state = OffGridState(now, ends, min_soc, curtailment)
+        self.state = run()
         self._retry_at = None
-        await self._store.async_save(self._state_to_save())
+        await self._async_save_state()
         self._arm()
         _LOGGER.warning("The Powerwall is off-grid (%s%s); it reconnects %s", status,
                         ", for curtailment" if curtailment else "", self._plan())
@@ -248,11 +261,16 @@ class OffGridSession:
                 await self._store.async_remove()
             return
         ends = dt_util.parse_datetime(stored["ends"]) if stored.get("ends") else None
-        self.state = OffGridState(started, ends, stored.get("min_soc"), stored.get("curtailment") is True)
+        self.state = OffGridState(started, ends, stored.get("min_soc"), stored.get("curtailment") is True,
+                                  stored.get("confirmed") is not False)
         data = self.coordinator.data or {}
         if data.get("local_ok") and data.get("grid_status") == "UP":
-            await self._async_end("reconnected_elsewhere")
-            return
+            if self.state.confirmed or self._past_wait(started):
+                await self._async_end("reconnected_elsewhere")
+                return
+            # Saved as the command was sent: the contactor may still open.
+        elif self._confirm():
+            await self._async_save_state()
         _LOGGER.warning("An off-grid run started %s is still on; it reconnects %s", started, self._plan())
         self._arm()
 
@@ -275,14 +293,58 @@ class OffGridSession:
             parts.append(f"when the battery falls to {s.min_soc}%")
         return " or ".join(parts) or "only when asked to"
 
-    def _state_to_save(self) -> dict[str, Any]:
+    def _state_to_save(self, run: OffGridState | None = None) -> dict[str, Any]:
+        """The run (this one, else the current one) and today's curtailment."""
         out: dict[str, Any] = {}
-        if (s := self.state) is not None:
+        if (s := run or self.state) is not None:
             out = {"started": s.started.isoformat(), "ends": s.ends.isoformat() if s.ends else None,
                    "min_soc": s.min_soc, "curtailment": s.curtailment}
+            if not s.confirmed:
+                out["confirmed"] = False
         if self._curtailed is not None:
             out["curtailed"] = {"date": self._curtailed[0], "seconds": round(self._curtailed[1])}
         return out
+
+    async def _async_take_back(self, pending: OffGridState) -> None:
+        """An off-grid request that wasn't confirmed: take it back, so the
+        contactor doesn't open later on. If that fails too, watch the request
+        like a run (it reconnects at its end time or reconnect level), until
+        the grid shows it never went off."""
+        try:
+            await self.coordinator.async_send_island(False)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not take back the off-grid request: %s; watching it in case the Powerwall "
+                            "still goes off-grid", scrub(err))
+            self._cancel_timers()
+            self.state, self._retry_at = pending, None
+            await self._async_save_state()
+            self._arm()
+            self.coordinator.async_update_listeners()
+        else:
+            await self._async_save_state()
+
+    async def _async_save_state(self) -> None:
+        if data := self._state_to_save():
+            await self._store.async_save(data)
+        else:
+            await self._store.async_remove()
+
+    @staticmethod
+    def _past_wait(started: datetime) -> bool:
+        """Longer since the command than the contactor takes to move."""
+        return (dt_util.utcnow() - started).total_seconds() > CONTACTOR_WAIT_SECONDS
+
+    def _confirm(self) -> bool:
+        """An unconfirmed run: True once the gateway shows the grid off (the
+        contactor opened after all); the caller saves it."""
+        state = self.state
+        data = self.coordinator.data or {}
+        status = data.get("grid_status") if data.get("local_ok") else None
+        if state is None or state.confirmed or status in (None, "UP", "SYNCING"):
+            return False
+        state.confirmed = True
+        _LOGGER.warning("The Powerwall went off-grid (%s) after the request; it reconnects %s", status, self._plan())
+        return True
 
     async def _async_wait(self, done: Callable[[str], bool]) -> str | None:
         """The gateway's grid status once done() accepts it, or None after
@@ -326,17 +388,19 @@ class OffGridSession:
             return
         now = dt_util.utcnow()
         data = self.coordinator.data or {}
-        if (data.get("local_ok") and data.get("grid_status") == "UP"
-                and (now - state.started).total_seconds() > CONTACTOR_WAIT_SECONDS):
+        if data.get("local_ok") and data.get("grid_status") == "UP" and self._past_wait(state.started):
             self.hass.async_create_task(self._async_end("reconnected_elsewhere"))
             return
+        if self._confirm():
+            self.hass.async_create_task(self._async_save_state())
         soc = self._soc()
         reason = None
         if state.ends and now >= state.ends:
             reason = "completed"
         elif state.min_soc is not None and isinstance(soc, (int, float)) and soc <= state.min_soc:
             reason = "min_soc"
-        elif state.min_soc is not None and (self._level_age(state.started) or 0.0) > self._stale_limit():
+        elif (state.confirmed and state.min_soc is not None
+              and (self._level_age(state.started) or 0.0) > self._stale_limit()):
             # Without a recent reading the reconnect level can't be checked:
             # rather than let the house drain the battery unseen, reconnect.
             reason = "no_reading"
@@ -352,7 +416,8 @@ class OffGridSession:
             self._retry_at = time.monotonic() + RECONNECT_RETRY_SECONDS
             _LOGGER.error("Automatic grid reconnect (%s) failed, trying again in %s s: %s",
                           reason, RECONNECT_RETRY_SECONDS, scrub(err))
-            if not self._issue:
+            # Not for a request the gateway never showed taking effect.
+            if not self._issue and self.state is not None and self.state.confirmed:
                 self._issue = True
                 ir.async_create_issue(
                     self.hass, DOMAIN, self._issue_id,
@@ -374,14 +439,16 @@ class OffGridSession:
         state = self.state
         if state is None:
             return
-        if state.curtailment:
+        if state.curtailment and state.confirmed:
             now = dt_util.utcnow()
             self._curtailed = (dt_util.as_local(now).date().isoformat(), self.curtailed_seconds(now))
         self.state = None
-        if self._curtailed is not None:
-            await self._store.async_save(self._state_to_save())
-        else:
-            await self._store.async_remove()
+        await self._async_save_state()
+        if not state.confirmed:
+            # The grid never went off: no run to report.
+            _LOGGER.info("The off-grid request didn't take effect; not watching it any more")
+            self.coordinator.async_update_listeners()
+            return
         self.last_end_reason = reason
         _LOGGER.warning("Off-grid run ended (%s)", reason)
         self.hass.bus.async_fire(EVENT_OFF_GRID_ENDED, {

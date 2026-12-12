@@ -383,6 +383,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> bo
     await hass.async_add_executor_job(mask_library_logs)
     coordinator = TedapiCoordinator(hass, entry)
     await coordinator.async_load_state()
+    saved_run = await off_grid_store(hass, entry.entry_id).async_load()
+    if isinstance(saved_run, dict) and saved_run.get("started"):
+        # An off-grid run saved before the restart: the first reading must not
+        # count it as a grid outage before the run is loaded.
+        coordinator.intentional_off_grid = lambda: True
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryNotReady:
@@ -410,6 +415,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> bo
     if (off_grid := entry.runtime_data.off_grid) is not None:
         await off_grid.async_load()
         coordinator.intentional_off_grid = lambda: off_grid.intentional
+    else:
+        coordinator.intentional_off_grid = lambda: False
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     if entry.options.get(CONF_MQTT_PUBLISH):
