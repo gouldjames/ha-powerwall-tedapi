@@ -25,9 +25,7 @@ jobs:
     # private copy rather than failing there. A scheduled run's event has no
     # repository details, so the nightly check runs in the upstream
     # repository only.
-    if: >-
-      ${{ github.event_name == 'schedule' && github.repository == 'cnapagoda/ha-powerwall-tedapi'
-          || github.event_name != 'schedule' && !github.event.repository.private }}
+    if: ${{ github.event_name == 'schedule' && github.repository == 'cnapagoda/ha-powerwall-tedapi' || github.event_name != 'schedule' && !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
