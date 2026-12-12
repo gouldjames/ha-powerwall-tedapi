@@ -1489,6 +1489,10 @@
     "mqtt_battery_secret": {
       "title": "MQTT-Batteriebefehle brauchen ein Geheimnis",
       "description": "Befehle zur Batteriesteuerung über MQTT sind für {name} eingeschaltet, aber es ist kein Befehlsgeheimnis gesetzt, daher werden sie abgelehnt (`secret_required`): Jeder, der an den Broker veröffentlichen kann, könnte die Batterie entladen oder laden. Setze ein Befehlsgeheimnis in den Optionen der Integration (**Konfigurieren → MQTT**) und sende es als `token`, oder schalte die Befehle zur Batteriesteuerung aus. Einstellungsbefehle funktionieren weiterhin."
+    },
+    "gateway_address_changed": {
+      "title": "Das Gateway von {name} hat vielleicht eine neue Adresse",
+      "description": "Ein Gerät mit der Netzwerkadresse (MAC) des Gateways von {name} ist unter einer neuen IP-Adresse aufgetaucht, konnte aber nicht zeigen, dass es dieses Gateway ist: Es zeigt nicht das Zertifikat, das das Gateway unter seiner Adresse hatte, oder es wurde noch keins erfasst. Daher wurde die Adresse nicht geändert und das Passwort des Gateways nicht dorthin gesendet. Ist das Gateway wirklich umgezogen, trage unter **Neu konfigurieren** seine neue Adresse ein (eine feste Adresse oder DHCP-Reservierung für das Gateway verhindert das). Dieser Hinweis verschwindet, sobald das Gateway von {name} wieder unter seiner Adresse antwortet."
     }
   },
   "selector": {

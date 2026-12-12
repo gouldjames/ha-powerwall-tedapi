@@ -73,7 +73,7 @@ To keep the sign-in but not use it, choose **Configure → Cloud backup → None
 
 | Field | |
 |---|---|
-| **Gateway address** | The gateway's address on your home network. You rarely need this: a new address is picked up by itself through DHCP discovery once the gateway's MAC address is known. |
+| **Gateway address** | The gateway's address on your home network. You rarely need this: a new address is picked up by itself through DHCP discovery once the gateway's MAC address and certificate are known. |
 | **Gateway password** | The whole QR-sticker password (upper case). Most gateways only use its last 5 characters, so those alone work too; some need the whole password. On a Backup Gateway 1 (part number `1118431-…`) it's usually the Legacy password set in the Tesla One app, not the sticker password. See [Which password?](setup.md#which-password) |
 | **Customer password** (optional) | Only if the gateway's customer login password was changed and no longer matches the sticker, or the gateway no longer takes its default password (some do since firmware 24.36). Used as it is for that login; the sticker password is still needed for the Powerwall's Wi-Fi, and is checked at the Wi-Fi fallback address if you enter one and it answers. Leave it empty otherwise. |
 | **RSA private key file** | Full path to the key on the Home Assistant host, for example `/config/tesla_tedapi/tedapi_rsa_private.pem`. Giving a key switches a Wi-Fi password entry to signed. Leave it empty for the Wi-Fi password connection. |

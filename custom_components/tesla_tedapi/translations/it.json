@@ -1489,6 +1489,10 @@
     "mqtt_battery_secret": {
       "title": "I comandi della batteria via MQTT richiedono un segreto",
       "description": "I comandi di controllo della batteria via MQTT sono attivi per {name}, ma non è impostato un segreto dei comandi, quindi vengono rifiutati (`secret_required`): chiunque potesse pubblicare sul broker potrebbe scaricare o caricare la batteria. Imposta un segreto dei comandi nelle opzioni dell'integrazione (**Configura → MQTT**) e invialo come `token`, oppure disattiva i comandi di controllo della batteria. I comandi delle impostazioni funzionano comunque."
+    },
+    "gateway_address_changed": {
+      "title": "Il gateway di {name} potrebbe avere un nuovo indirizzo",
+      "description": "Un dispositivo con l'indirizzo di rete (MAC) del gateway di {name} è comparso a un nuovo indirizzo IP, ma non ha potuto dimostrare di essere questo gateway: non presenta il certificato che il gateway aveva al suo indirizzo, oppure non ne era ancora stato registrato nessuno. Quindi l'indirizzo non è stato cambiato e la password del gateway non è stata inviata lì. Se il gateway si è davvero spostato, imposta il nuovo indirizzo in **Riconfigura** (un indirizzo fisso o una prenotazione DHCP per il gateway lo evita). Questo avviso sparisce quando il gateway di {name} risponde di nuovo al suo indirizzo."
     }
   },
   "selector": {

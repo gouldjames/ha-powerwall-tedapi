@@ -1489,6 +1489,10 @@
     "mqtt_battery_secret": {
       "title": "Las órdenes de batería por MQTT necesitan un secreto",
       "description": "Las órdenes de control de la batería por MQTT están activadas para {name}, pero no hay un secreto de órdenes, así que se rechazan (`secret_required`): cualquiera que pudiera publicar en el broker podría descargar o cargar la batería. Define un secreto de órdenes en las opciones de la integración (**Configurar → MQTT**) y envíalo como `token`, o desactiva las órdenes de control de la batería. Las órdenes de ajustes siguen funcionando."
+    },
+    "gateway_address_changed": {
+      "title": "La puerta de enlace de {name} puede tener una dirección nueva",
+      "description": "Un dispositivo con la dirección de red (MAC) de la puerta de enlace de {name} apareció en una dirección IP nueva, pero no pudo demostrar que es esta puerta de enlace: no presenta el certificado que la puerta de enlace tenía en su dirección, o aún no se había registrado ninguno. Así que la dirección no se cambió y la contraseña de la puerta de enlace no se envió allí. Si la puerta de enlace se movió de verdad, pon su nueva dirección en **Reconfigurar** (una dirección fija o una reserva DHCP para la puerta de enlace lo evita). Este aviso desaparece cuando la puerta de enlace de {name} vuelve a responder en su dirección."
     }
   },
   "selector": {

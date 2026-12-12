@@ -35,6 +35,10 @@ TARIFF = {
 }
 
 
+# The SHA-256 of the gateway's TLS certificate (FakeGateway.certs).
+CERT = "c" * 64
+
+
 class FakePowerwall:
     """Stands in for pypowerwall.Powerwall (local and cloud)."""
 
@@ -406,6 +410,10 @@ def fake_gateway():
     # answer there (Home Assistant isn't on it), else the password it takes.
     FakeGateway.wifi = None
     FakeGateway.wifi_checks: list[str] = []
+    # The TLS certificate (its SHA-256) each address presents: CERT unless
+    # a test says otherwise (None: no answer).
+    FakeGateway.certs: dict[str, str | None] = {}
+    FakeGateway.cert_checks: list[str] = []
 
     def login(host, gw_pwd, full=False):
         if not FakeGateway.reachable:
@@ -443,13 +451,18 @@ def fake_gateway():
     def check_wifi_password(host, gw_pwd):
         wifi_din(host, gw_pwd)
 
+    def cert_fingerprint(host, timeout=None):
+        FakeGateway.cert_checks.append(host)
+        return FakeGateway.certs.get(host, CERT)
+
     with patch.object(gateway, "login", login), patch.object(gateway, "din", din), \
             patch.object(gateway, "check_wifi_password", check_wifi_password), \
             patch.object(gateway, "wifi_din", wifi_din), \
             patch.object(gateway, "login_any", login_any), patch.object(gateway, "din_any", din_any), \
             patch.object(gateway, "answers", lambda host: FakeGateway.answers), \
             patch.object(gateway, "full_password_login", lambda host: FakeGateway.gateway1), \
-            patch.object(gateway, "part_number", lambda host: FakeGateway.part_number):
+            patch.object(gateway, "part_number", lambda host: FakeGateway.part_number), \
+            patch.object(gateway, "cert_fingerprint", cert_fingerprint):
         yield FakeGateway
 
 

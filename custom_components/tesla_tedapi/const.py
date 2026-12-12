@@ -82,6 +82,13 @@ LIVE_OPTIONS = frozenset({
 # from DHCP discovery: only a discovery with one of them is followed to a
 # new address. Saved without a reload.
 CONF_MACS = "macs"
+# SHA-256 of the TLS certificate the gateway presented at its LAN address,
+# recorded once per load after a reading whose DIN matched: a gateway seen at
+# a new address is followed only if it presents the same one (its password
+# is never sent to an address that can't show it's this gateway). Saved
+# without a reload.
+CONF_GATEWAY_CERT = "gateway_cert"
+GATEWAY_CERT_TRIES = 3
 # Backup Gateway 1: the customer login takes the full gateway password, not its
 # last 5 characters (found from the gateway's DIN at setup).
 CONF_FULL_PASSWORD_LOGIN = "full_password_login"

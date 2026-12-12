@@ -63,6 +63,7 @@ from .const import (
     CONF_FLEET_PROVIDER,
     CONF_FLEET_SITE_ID,
     CONF_FULL_PASSWORD_LOGIN,
+    CONF_GATEWAY_CERT,
     CONF_GW_PWD,
     CONF_HOST,
     CONF_OWNERS_AUTHPATH,
@@ -85,6 +86,7 @@ from .const import (
     ENERGY_RESET_POLLS,
     EVENT_FIRMWARE_UPDATED,
     EVENT_GRID_OUTAGE,
+    GATEWAY_CERT_TRIES,
     KEY_REFUSED_POLLS,
     MIN_POWER_INTERVAL,
     MODE_V1R,
@@ -699,6 +701,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._reauth_started = False
         # The gateway at the address is another Powerwall (repair up).
         self._wrong_gateway = False
+        # Tries left to record the gateway's certificate this load (see
+        # CONF_GATEWAY_CERT).
+        self._cert_tries = GATEWAY_CERT_TRIES
         # A poll is running: an extra battery level read waits for it
         # instead (set when none is).
         self._polling = False
@@ -1948,6 +1953,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"Powerwall update failed: {scrub(err)}") from err
 
         self.connection_path = self._connection_path(data)
+        if self.connection_path == PATH_SIGNED and data.get("full_read", True):
+            # This Powerwall (its DIN matched) answers at its LAN address.
+            await self._async_gateway_at_address()
         if data.get("local_ok"):
             self.last_local_read = dt_util.utcnow()
             if data.get("full_read", True) and data.get("control_source") == "local":
@@ -2472,6 +2480,28 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         the Powerwall's Wi-Fi."""
         return (self._conn_mode == MODE_V1R and self._key_refused_now and bool(self._gw_pwd)
                 and bool(self.follower_host))
+
+    async def _async_gateway_at_address(self) -> None:
+        """After a full reading over the signed connection at the LAN address
+        (the gateway's DIN matched): record the certificate it presents there,
+        once per load (a firmware update can renew it), so a DHCP discovery at
+        a new address is followed only to the same gateway; and drop the
+        repair for an address change that couldn't be confirmed."""
+        issue_id = f"gateway_address_changed_{self.config_entry.entry_id}"
+        if ir.async_get(self.hass).async_get_issue(DOMAIN, issue_id) is not None:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        if self._cert_tries <= 0:
+            return
+        self._cert_tries -= 1
+        fingerprint = await self.hass.async_add_executor_job(gateway.cert_fingerprint, self._host)
+        if not fingerprint:
+            return
+        self._cert_tries = 0
+        entry = self.config_entry
+        if fingerprint != entry.data.get(CONF_GATEWAY_CERT):
+            if entry.data.get(CONF_GATEWAY_CERT):
+                _LOGGER.info("%s: the gateway presents a new certificate (after a firmware update?)", self._log_name)
+            self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_GATEWAY_CERT: fingerprint})
 
     def _connection_path(self, data: dict[str, Any]) -> str:
         if not data.get("local_ok"):

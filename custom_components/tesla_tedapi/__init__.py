@@ -44,6 +44,7 @@ from .const import (
     ATTR_TOU_SETTINGS,
     CALIBRATION_DELAY_MAX_HOURS,
     CONF_FLEET_SERVER,
+    CONF_GATEWAY_CERT,
     CONF_MACS,
     CONF_MQTT_BATTERY_COMMANDS,
     CONF_MQTT_COMMANDS,
@@ -512,7 +513,7 @@ def _async_remove_unit_devices(hass: HomeAssistant, entry: TedapiConfigEntry,
 
 # Entry data updated by the integration itself (a refreshed token, the
 # account's region server, the gateway's MACs): saved without a reload.
-SELF_UPDATED = (CONF_OAUTH_TOKEN, CONF_FLEET_SERVER, CONF_MACS)
+SELF_UPDATED = (CONF_OAUTH_TOKEN, CONF_FLEET_SERVER, CONF_MACS, CONF_GATEWAY_CERT)
 
 
 def _without_token(data: Mapping[str, Any]) -> dict[str, Any]:

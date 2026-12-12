@@ -1489,6 +1489,10 @@
     "mqtt_battery_secret": {
       "title": "Polecenia baterii przez MQTT wymagają sekretu",
       "description": "Polecenia sterowania baterią przez MQTT są włączone dla {name}, ale nie ustawiono sekretu poleceń, więc są odrzucane (`secret_required`): każdy, kto mógłby publikować do brokera, mógłby rozładować lub naładować baterię. Ustaw sekret poleceń w opcjach integracji (**Konfiguruj → MQTT**) i wysyłaj go jako `token` albo wyłącz polecenia sterowania baterią. Polecenia ustawień nadal działają."
+    },
+    "gateway_address_changed": {
+      "title": "Brama {name} może mieć nowy adres",
+      "description": "Urządzenie z adresem sieciowym (MAC) bramy {name} pojawiło się pod nowym adresem IP, ale nie mogło wykazać, że jest tą bramą: nie przedstawia certyfikatu, który brama miała pod swoim adresem, albo żaden nie został jeszcze zapisany. Dlatego adres nie został zmieniony, a hasło bramy nie zostało tam wysłane. Jeśli brama naprawdę zmieniła adres, ustaw nowy w **Ponowna konfiguracja** (stały adres lub rezerwacja DHCP dla bramy temu zapobiega). To powiadomienie zniknie, gdy brama {name} znów odpowie pod swoim adresem."
     }
   },
   "selector": {

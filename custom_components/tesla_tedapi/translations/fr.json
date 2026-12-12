@@ -1489,6 +1489,10 @@
     "mqtt_battery_secret": {
       "title": "Les commandes de batterie MQTT nécessitent un secret",
       "description": "Les commandes de pilotage de la batterie par MQTT sont activées pour {name}, mais aucun secret des commandes n'est défini, elles sont donc refusées (`secret_required`) : quiconque pourrait publier sur le broker pourrait décharger ou charger la batterie. Définissez un secret des commandes dans les options de l'intégration (**Configurer → MQTT**) et envoyez-le comme `token`, ou désactivez les commandes de pilotage de la batterie. Les commandes de réglages fonctionnent toujours."
+    },
+    "gateway_address_changed": {
+      "title": "La passerelle de {name} a peut-être une nouvelle adresse",
+      "description": "Un appareil avec l'adresse réseau (MAC) de la passerelle de {name} est apparu à une nouvelle adresse IP, mais n'a pas pu montrer qu'il est cette passerelle : il ne présente pas le certificat que la passerelle avait à son adresse, ou aucun n'avait encore été enregistré. L'adresse n'a donc pas été changée et le mot de passe de la passerelle n'y a pas été envoyé. Si la passerelle a vraiment changé d'adresse, indiquez la nouvelle dans **Reconfigurer** (une adresse fixe ou une réservation DHCP pour la passerelle l'évite). Cet avis disparaît dès que la passerelle de {name} répond à nouveau à son adresse."
     }
   },
   "selector": {
