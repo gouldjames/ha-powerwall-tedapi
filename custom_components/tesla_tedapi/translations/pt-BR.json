@@ -353,7 +353,7 @@
           "mqtt_base_topic": "As mensagens vão para `base/power`, /battery, /energy, /settings, /status e /event/…. Letras, dígitos, _ e -, separados por /. Cada Powerwall precisa do seu.",
           "mqtt_commands": "Modo de operação, reserva de backup, carga pela rede e exportação, por `base/cmd/…`, com as mesmas verificações das entidades. Precisa da publicação ligada. Qualquer um que consiga publicar no seu broker pode usá-los: restrinja com as regras de acesso do broker, e defina um segredo.",
           "mqtt_battery_commands": "Despacho da bateria, carregar e descarregar até um nível, retomar e backup máximo, com todos os limites das ações. Só com os comandos de configuração ligados. Leia Segurança antes.",
-          "mqtt_secret": "Um comando só roda se o campo token dele coincidir. Obrigatório para comandos de controle da bateria. Qualquer coisa que consiga ler os tópicos de comando o vê: restrinja também a leitura deles com as regras de acesso do broker."
+          "mqtt_secret": "Com um segredo, todo comando precisa ser assinado com ele (HMAC-SHA256, como na documentação MQTT da integração); o segredo em si nunca é enviado. Obrigatório para comandos de controle da bateria."
         }
       },
       "cloud_backup": {
@@ -1488,7 +1488,7 @@
     },
     "mqtt_battery_secret": {
       "title": "Comandos de bateria por MQTT precisam de um segredo",
-      "description": "Os comandos de controle da bateria por MQTT estão ligados para {name}, mas nenhum segredo dos comandos está definido, então eles são recusados (`secret_required`): qualquer um que conseguisse publicar no broker poderia descarregar ou carregar a bateria. Defina um segredo dos comandos nas opções da integração (**Configurar → MQTT**) e envie-o como `token`, ou desligue os comandos de controle da bateria. Os comandos de ajustes continuam funcionando."
+      "description": "Os comandos de controle da bateria por MQTT estão ligados para {name}, mas nenhum segredo dos comandos está definido, então eles são recusados (`secret_required`): qualquer um que conseguisse publicar no broker poderia descarregar ou carregar a bateria. Defina um segredo dos comandos nas opções da integração (**Configurar → MQTT**) e assine os comandos com ele (veja a documentação MQTT da integração), ou desligue os comandos de controle da bateria. Os comandos de ajustes continuam funcionando."
     },
     "gateway_address_changed": {
       "title": "O gateway de {name} pode ter um endereço novo",

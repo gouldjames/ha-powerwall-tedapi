@@ -61,7 +61,7 @@ The integration helps:
 
 ## MQTT commands
 
-[MQTT commands](mqtt.md#commands) are off by default. With them on, anyone who can publish to your MQTT broker can change settings, and with battery control on also dispatch the battery, within the same limits as the actions here. Restrict publishing to `<base>/cmd/#` with the broker's access rules, and set a command secret.
+[MQTT commands](mqtt.md#commands) are off by default. With them on, anyone who can publish to your MQTT broker can change settings, and with battery control on also dispatch the battery, within the same limits as the actions here. Restrict publishing to `<base>/cmd/#` with the broker's access rules, and set a command secret: commands must then be [signed](mqtt.md#signed-commands) with it, and battery control commands need one.
 
 ## The key and your Tesla sign-in
 

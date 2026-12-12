@@ -9,7 +9,8 @@ Topics under the base topic (default tesla_tedapi/powerwall): availability,
 power, battery, energy, settings and status (retained), and event/<name>
 (not retained). With commands on, <base>/cmd/<action> runs the same code as
 the entities and actions (every limit applies) and answers on
-<base>/cmd/result. JSON payloads carry "schema", "ts" (UTC) and "source" (the
+<base>/cmd/result; with a command secret, commands are signed with it
+(HMAC-SHA256, time-limited, each once). JSON payloads carry "schema", "ts" (UTC) and "source" (the
 connection path). Units and signs are the entities' own: W, kWh, % on the
 Tesla app's scale; grid + is importing, battery + is discharging. Nothing
 identifies the Powerwall: no DIN, serials, pack names or addresses.
@@ -17,6 +18,7 @@ identifies the Powerwall: no DIN, serials, pack names or addresses.
 from __future__ import annotations
 
 from collections.abc import Callable
+import hashlib
 import hmac
 import json
 import logging
@@ -96,6 +98,15 @@ BATTERY_COMMANDS = {
 }
 RESULT = "result"
 MAX_COMMAND_BYTES = 2048
+# With a secret, a command is signed: {"ts": <Unix seconds>, "body": "<the
+# fields as a JSON string>", "sig": <hex HMAC-SHA256 of "<topic>\n<ts>\n<body>"
+# with the secret>}. One is refused when its ts is more than this far from
+# now (s) or from before the bridge started, or when its signature was
+# already used: a command read off the broker can't be sent again.
+COMMAND_MAX_AGE_SECONDS = 60
+# Signatures remembered at most (only valid ones are): beyond it, a command
+# is refused rather than one forgotten that could then be sent again.
+MAX_SEEN_SIGNATURES = 512
 # Without Home Assistant's MQTT client, start is tried again this often (s):
 # the MQTT integration may be set up later.
 RETRY_SECONDS = 300
@@ -231,6 +242,11 @@ class MqttBridge:
         self.battery_commands = self.commands and bool(options.get(CONF_MQTT_BATTERY_COMMANDS))
         self._secret = str(options.get(CONF_MQTT_SECRET) or "")
         self._retry: Callable[[], None] | None = None
+        # Signed commands: the bridge's start (Unix s; a command signed before
+        # it may have been seen by a bridge that is gone, with its memory),
+        # and the signatures used since, with their ts.
+        self._since = int(dt_util.utcnow().timestamp())
+        self._seen: dict[str, int] = {}
 
     async def async_start(self) -> bool:
         """Start publishing once Home Assistant's MQTT client is there. False,
@@ -315,26 +331,21 @@ class MqttBridge:
                 body = json.loads(raw) if raw.strip() else {}
             except ValueError:
                 body = None
-        request_id = body.get("id") if isinstance(body, dict) else None
-        if not isinstance(request_id, (str, int)) or isinstance(request_id, bool):
-            request_id = None
         error, message = None, None
         if retained:
             error = "retained"
         elif not isinstance(body, dict):
             error = "invalid_json"
-        elif self._secret and not hmac.compare_digest(str(body.get("token") or "").encode(), self._secret.encode()):
-            error = "unauthorized"
-        elif action not in SETTINGS_COMMANDS and action not in BATTERY_COMMANDS:
-            error = "unknown_action"
-        elif action in BATTERY_COMMANDS and not self.battery_commands:
-            error = "not_enabled"
-        elif action in BATTERY_COMMANDS and not self._secret:
-            # Battery control only with a secret: without one, anything that
-            # can publish to the broker could drain or charge the battery.
-            error = "secret_required"
-        else:
-            params = {key: value for key, value in body.items() if key not in ("id", "token")}
+        elif self._secret:
+            # Signed: the fields, with the id, are those signed.
+            error, fields = self._signed(action, body)
+            body = fields if fields is not None else body
+        request_id = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(request_id, (str, int)) or isinstance(request_id, bool):
+            request_id = None
+        params = {key: value for key, value in body.items() if key not in ("id", "token")} if not error else {}
+        error = error or self._refused(action)
+        if error is None:
             try:
                 await self._async_run(action, params)
             except vol.Invalid as err:
@@ -349,6 +360,46 @@ class MqttBridge:
                   "ok": error is None, "error": error, "message": message,
                   "schema": SCHEMA, "ts": dt_util.utcnow().isoformat()}
         await self._async_send(f"cmd/{RESULT}", _json(result), retain=False)
+
+    def _refused(self, action: str) -> str | None:
+        if action not in SETTINGS_COMMANDS and action not in BATTERY_COMMANDS:
+            return "unknown_action"
+        if action in BATTERY_COMMANDS and not self.battery_commands:
+            return "not_enabled"
+        if action in BATTERY_COMMANDS and not self._secret:
+            # Battery control only with a secret: without one, anything that
+            # can publish to the broker could drain or charge the battery.
+            return "secret_required"
+        return None
+
+    def _signed(self, action: str, body: dict[str, Any]) -> tuple[str | None, Any]:
+        """A signed command's fields, or why it's refused."""
+        sig, ts, fields = body.get("sig"), body.get("ts"), body.get("body")
+        if sig is None:
+            return "signature_required", None
+        if (not isinstance(sig, str) or not isinstance(fields, str)
+                or not isinstance(ts, int) or isinstance(ts, bool)):
+            return "unauthorized", None
+        signed = f"{self.base}/cmd/{action}\n{ts}\n{fields}".encode()
+        wanted = hmac.new(self._secret.encode(), signed, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig.lower().encode(), wanted.encode()):
+            return "unauthorized", None
+        now = dt_util.utcnow().timestamp()
+        if abs(now - ts) > COMMAND_MAX_AGE_SECONDS or ts < self._since:
+            return "expired", None
+        self._seen = {key: seen for key, seen in self._seen.items() if seen >= now - COMMAND_MAX_AGE_SECONDS}
+        if wanted in self._seen:
+            return "replayed", None
+        if len(self._seen) >= MAX_SEEN_SIGNATURES:
+            return "too_many_commands", None
+        self._seen[wanted] = ts
+        try:
+            params = json.loads(fields)
+        except ValueError:
+            return "invalid_json", None
+        if not isinstance(params, dict):
+            return "invalid_json", None
+        return None, params
 
     async def _async_run(self, action: str, params: dict[str, Any]) -> None:
         coordinator = self.coordinator

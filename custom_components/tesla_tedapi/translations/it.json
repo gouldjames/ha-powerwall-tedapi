@@ -353,7 +353,7 @@
           "mqtt_base_topic": "I messaggi vanno a `base/power`, /battery, /energy, /settings, /status e /event/…. Lettere, cifre, _ e -, separati da /. Ogni Powerwall ne serve uno proprio.",
           "mqtt_commands": "Modalità operativa, riserva di backup, ricarica dalla rete ed esportazione, da `base/cmd/…`, con gli stessi controlli delle entità. Richiede la pubblicazione attiva. Chiunque possa pubblicare sul tuo broker può usarli: limitalo con le regole di accesso del broker e imposta un segreto.",
           "mqtt_battery_commands": "Controllo della batteria, carica e scarica fino a un livello, ripresa e backup massimo, con tutti i limiti delle azioni. Solo con i comandi per le impostazioni attivi. Leggi prima Sicurezza.",
-          "mqtt_secret": "Un comando viene eseguito solo se il suo campo token corrisponde. Obbligatorio per i comandi di controllo della batteria. Chiunque possa leggere i topic dei comandi lo vede: limita anche la lettura con le regole di accesso del broker."
+          "mqtt_secret": "Con un segreto, ogni comando deve essere firmato con esso (HMAC-SHA256, come nella documentazione MQTT dell'integrazione); il segreto stesso non viene mai inviato. Obbligatorio per i comandi di controllo della batteria."
         }
       },
       "cloud_backup": {
@@ -1488,7 +1488,7 @@
     },
     "mqtt_battery_secret": {
       "title": "I comandi della batteria via MQTT richiedono un segreto",
-      "description": "I comandi di controllo della batteria via MQTT sono attivi per {name}, ma non è impostato un segreto dei comandi, quindi vengono rifiutati (`secret_required`): chiunque potesse pubblicare sul broker potrebbe scaricare o caricare la batteria. Imposta un segreto dei comandi nelle opzioni dell'integrazione (**Configura → MQTT**) e invialo come `token`, oppure disattiva i comandi di controllo della batteria. I comandi delle impostazioni funzionano comunque."
+      "description": "I comandi di controllo della batteria via MQTT sono attivi per {name}, ma non è impostato un segreto dei comandi, quindi vengono rifiutati (`secret_required`): chiunque potesse pubblicare sul broker potrebbe scaricare o caricare la batteria. Imposta un segreto dei comandi nelle opzioni dell'integrazione (**Configura → MQTT**) e firma i comandi con esso (vedi la documentazione MQTT dell'integrazione), oppure disattiva i comandi di controllo della batteria. I comandi delle impostazioni funzionano comunque."
     },
     "gateway_address_changed": {
       "title": "Il gateway di {name} potrebbe avere un nuovo indirizzo",

@@ -353,7 +353,7 @@
           "mqtt_base_topic": "Les messages vont vers `base/power`, /battery, /energy, /settings, /status et /event/…. Lettres, chiffres, _ et -, séparés par /. Chaque Powerwall a besoin du sien.",
           "mqtt_commands": "Mode de fonctionnement, réserve de secours, charge depuis le réseau et export, depuis `base/cmd/…`, avec les mêmes contrôles que les entités. Nécessite la publication activée. Quiconque peut publier sur votre broker peut les utiliser : restreignez-le avec les règles d'accès du broker, et définissez un secret.",
           "mqtt_battery_commands": "Pilotage de la batterie, charger et décharger jusqu'à un niveau, reprendre, et secours maximal, avec toutes les limites des actions. Seulement avec les commandes de réglages activées. Lisez Sécurité d'abord.",
-          "mqtt_secret": "Une commande ne s'exécute que si son champ token correspond. Obligatoire pour les commandes de pilotage de la batterie. Tout ce qui peut lire les topics de commande le voit : restreignez aussi leur lecture avec les règles d'accès du broker."
+          "mqtt_secret": "Avec un secret, chaque commande doit être signée avec lui (HMAC-SHA256, comme dans la documentation MQTT de l'intégration) ; le secret lui-même n'est jamais envoyé. Obligatoire pour les commandes de pilotage de la batterie."
         }
       },
       "cloud_backup": {
@@ -1488,7 +1488,7 @@
     },
     "mqtt_battery_secret": {
       "title": "Les commandes de batterie MQTT nécessitent un secret",
-      "description": "Les commandes de pilotage de la batterie par MQTT sont activées pour {name}, mais aucun secret des commandes n'est défini, elles sont donc refusées (`secret_required`) : quiconque pourrait publier sur le broker pourrait décharger ou charger la batterie. Définissez un secret des commandes dans les options de l'intégration (**Configurer → MQTT**) et envoyez-le comme `token`, ou désactivez les commandes de pilotage de la batterie. Les commandes de réglages fonctionnent toujours."
+      "description": "Les commandes de pilotage de la batterie par MQTT sont activées pour {name}, mais aucun secret des commandes n'est défini, elles sont donc refusées (`secret_required`) : quiconque pourrait publier sur le broker pourrait décharger ou charger la batterie. Définissez un secret des commandes dans les options de l'intégration (**Configurer → MQTT**) et signez les commandes avec lui (voir la documentation MQTT de l'intégration), ou désactivez les commandes de pilotage de la batterie. Les commandes de réglages fonctionnent toujours."
     },
     "gateway_address_changed": {
       "title": "La passerelle de {name} a peut-être une nouvelle adresse",

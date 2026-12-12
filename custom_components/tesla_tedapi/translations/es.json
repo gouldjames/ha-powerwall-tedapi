@@ -353,7 +353,7 @@
           "mqtt_base_topic": "Los mensajes van a `base/power`, /battery, /energy, /settings, /status y /event/…. Letras, dígitos, _ y -, separados por /. Cada Powerwall necesita el suyo.",
           "mqtt_commands": "Modo de funcionamiento, reserva de respaldo, carga desde la red y exportación, desde `base/cmd/…`, con las mismas comprobaciones que las entidades. Necesita la publicación activada. Cualquiera que pueda publicar en tu broker puede usarlas: restríngelo con las reglas de acceso del broker y define un secreto.",
           "mqtt_battery_commands": "Despacho de la batería, cargar y descargar hasta un nivel, reanudar y respaldo máximo, con todos los límites de las acciones. Solo con las órdenes de ajustes activadas. Lee Seguridad primero.",
-          "mqtt_secret": "Una orden solo se ejecuta si su campo token coincide. Obligatorio para las órdenes de control de la batería. Cualquier cosa que pueda leer los topics de órdenes lo ve: restringe también su lectura con las reglas de acceso del broker."
+          "mqtt_secret": "Con un secreto, cada orden debe ir firmada con él (HMAC-SHA256, como en la documentación MQTT de la integración); el secreto en sí nunca se envía. Obligatorio para las órdenes de control de la batería."
         }
       },
       "cloud_backup": {
@@ -1488,7 +1488,7 @@
     },
     "mqtt_battery_secret": {
       "title": "Las órdenes de batería por MQTT necesitan un secreto",
-      "description": "Las órdenes de control de la batería por MQTT están activadas para {name}, pero no hay un secreto de órdenes, así que se rechazan (`secret_required`): cualquiera que pudiera publicar en el broker podría descargar o cargar la batería. Define un secreto de órdenes en las opciones de la integración (**Configurar → MQTT**) y envíalo como `token`, o desactiva las órdenes de control de la batería. Las órdenes de ajustes siguen funcionando."
+      "description": "Las órdenes de control de la batería por MQTT están activadas para {name}, pero no hay un secreto de órdenes, así que se rechazan (`secret_required`): cualquiera que pudiera publicar en el broker podría descargar o cargar la batería. Define un secreto de órdenes en las opciones de la integración (**Configurar → MQTT**) y firma las órdenes con él (consulta la documentación MQTT de la integración), o desactiva las órdenes de control de la batería. Las órdenes de ajustes siguen funcionando."
     },
     "gateway_address_changed": {
       "title": "La puerta de enlace de {name} puede tener una dirección nueva",

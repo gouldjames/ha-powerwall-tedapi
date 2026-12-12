@@ -1,6 +1,8 @@
 """2.9.0: MQTT publishing (optional, off by default)."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from pathlib import Path
 import sys
@@ -11,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.tesla_tedapi.const import DOMAIN, EVENT_GRID_OUTAGE
@@ -321,8 +324,22 @@ async def test_clearing_without_mqtt_does_nothing(hass: HomeAssistant) -> None:
 
 COMMANDS = {**ON, "mqtt_commands": True}
 BATTERY_NO_SECRET = {**COMMANDS, "mqtt_battery_commands": True}
-BATTERY = {**BATTERY_NO_SECRET, "mqtt_secret": "s3cret"}
-TOKEN = {"token": "s3cret"}
+SECRET = "s3cret"
+BATTERY = {**BATTERY_NO_SECRET, "mqtt_secret": SECRET}
+
+
+def _sign(action: str, fields: dict[str, Any] | None = None, *, ts: Any = None, secret: str = SECRET,
+          topic: str | None = None, request_id: str | None = None) -> dict[str, Any]:
+    """A signed command, as docs/mqtt.md tells a client to build one: the id
+    goes with the signed fields."""
+    if request_id is not None:
+        fields = {**(fields or {}), "id": request_id}
+    body = json.dumps(fields or {})
+    if ts is None:
+        ts = int(dt_util.utcnow().timestamp())
+    signed = f"{topic or f'{BASE}/cmd/{action}'}\n{ts}\n{body}".encode()
+    sig = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return {"ts": ts, "body": body, "sig": sig}
 
 
 async def _command(hass: HomeAssistant, mqtt_mock, action: str, payload: Any, retain: bool = False
@@ -373,21 +390,28 @@ async def test_battery_commands_need_their_own_switch(hass: HomeAssistant, fake_
 
 async def test_battery_commands(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:
     entry = await _setup(hass, BATTERY)
-    result = await _command(hass, mqtt_mock, "dispatch", {"power_watts": 1000, "duration_seconds": 60, **TOKEN})
-    assert result["ok"] is True
+
+    sent = iter(range(100))
+
+    async def run(action: str, fields: dict[str, Any] | None = None) -> dict[str, Any]:
+        # A new id each time: the same command twice in a second is then
+        # signed differently, so not taken for one sent again.
+        request_id = f"r{next(sent)}"
+        result = await _command(hass, mqtt_mock, action, _sign(action, fields, request_id=request_id))
+        assert result["id"] == request_id
+        return result
+
+    assert (await run("dispatch", {"power_watts": 1000, "duration_seconds": 60}))["ok"] is True
     assert _local(fake_powerwall).dispatches
-    assert (await _command(hass, mqtt_mock, "resume", TOKEN))["ok"] is True
-    result = await _command(hass, mqtt_mock, "freeze", {"direction": "charge_only", "duration_seconds": 60, **TOKEN})
-    assert result["ok"] is True
-    assert (await _command(hass, mqtt_mock, "resume", TOKEN))["ok"] is True
+    assert (await run("resume"))["ok"] is True
+    assert (await run("freeze", {"direction": "charge_only", "duration_seconds": 60}))["ok"] is True
+    assert (await run("resume"))["ok"] is True
     # The action's own limits apply.
-    result = await _command(hass, mqtt_mock, "dispatch", {"power_watts": 99999, "duration_seconds": 60, **TOKEN})
-    assert result["error"] == "invalid_arguments"
-    result = await _command(hass, mqtt_mock, "start_max_backup", {"duration_minutes": 60, **TOKEN})
-    assert result["ok"] is True
-    assert (await _command(hass, mqtt_mock, "cancel_max_backup", TOKEN))["ok"] is True
+    assert (await run("dispatch", {"power_watts": 99999, "duration_seconds": 60}))["error"] == "invalid_arguments"
+    assert (await run("start_max_backup", {"duration_minutes": 60}))["ok"] is True
+    assert (await run("cancel_max_backup"))["ok"] is True
     # Going off-grid isn't offered over MQTT.
-    assert (await _command(hass, mqtt_mock, "go_off_grid", {"confirm": True, **TOKEN}))["error"] == "unknown_action"
+    assert (await run("go_off_grid", {"confirm": True}))["error"] == "unknown_action"
     assert ir.async_get(hass).async_get_issue(DOMAIN, f"mqtt_battery_secret_{entry.entry_id}") is None
 
 
@@ -424,14 +448,90 @@ async def test_a_refused_command_says_why(hass: HomeAssistant, fake_powerwall, m
 
 
 async def test_command_secret(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:
-    await _setup(hass, {**COMMANDS, "mqtt_secret": "s3cret"})
-    result = await _command(hass, mqtt_mock, "set_mode", {"mode": "backup", "token": "wrong"})
-    assert result["error"] == "unauthorized" and result["message"] is None
+    """With a secret, a command runs only signed with it, recently, once."""
+    await _setup(hass, {**COMMANDS, "mqtt_secret": SECRET})
+    backup = {"mode": "backup"}
+    # The plain token of earlier versions isn't enough any more.
+    result = await _command(hass, mqtt_mock, "set_mode", {**backup, "token": SECRET, "id": "t1"})
+    assert result["error"] == "signature_required" and result["message"] is None and result["id"] == "t1"
+    assert (await _command(hass, mqtt_mock, "set_mode", backup))["error"] == "signature_required"
+    # Another secret, or a signature for another command, doesn't work.
+    result = await _command(hass, mqtt_mock, "set_mode", _sign("set_mode", backup, secret="wrong"))
+    assert result["error"] == "unauthorized"
+    other = _sign("set_mode", backup, topic=f"{BASE}/cmd/set_grid_export")
+    assert (await _command(hass, mqtt_mock, "set_mode", other))["error"] == "unauthorized"
+    for broken in ({"ts": "now"}, {"ts": True}, {"ts": 1.5}, {"body": backup}, {"sig": 7}):
+        command = {**_sign("set_mode", backup), **broken}
+        assert (await _command(hass, mqtt_mock, "set_mode", command))["error"] == "unauthorized", broken
     assert ("mode", "backup") not in _local(fake_powerwall).writes
-    assert (await _command(hass, mqtt_mock, "set_mode", {"mode": "backup"}))["error"] == "unauthorized"
-    result = await _command(hass, mqtt_mock, "set_mode", {"mode": "backup", "token": "s3cret"})
-    assert result["ok"] is True
-    assert all("s3cret" not in payload for _, payload, _ in _messages(mqtt_mock))
+    # Signed: runs, with its id, and the signature can't be used again.
+    command = _sign("set_mode", backup, request_id="a1")
+    result = await _command(hass, mqtt_mock, "set_mode", {**command, "id": "not signed"})
+    assert result["ok"] is True and result["id"] == "a1"
+    assert ("mode", "backup") in _local(fake_powerwall).writes
+    result = await _command(hass, mqtt_mock, "set_mode", command)
+    assert result["error"] == "replayed" and result["id"] is None
+    # The same command with another id is another command.
+    assert (await _command(hass, mqtt_mock, "set_mode", _sign("set_mode", backup, request_id="a2")))["ok"] is True
+    # Upper-case hex is the same signature.
+    command = _sign("set_reserve", {"percent": 30})
+    assert (await _command(hass, mqtt_mock, "set_reserve", {**command, "sig": command["sig"].upper()}))["ok"] is True
+    # Too old, too far ahead, or from before the bridge started.
+    now = int(dt_util.utcnow().timestamp())
+    for ts in (now - 61, now + 61):
+        result = await _command(hass, mqtt_mock, "set_mode", _sign("set_mode", backup, ts=ts))
+        assert result["error"] == "expired", ts
+    # Fields that aren't a JSON object.
+    for body in ("{not json", "[1]"):
+        command = _sign("set_mode", backup)
+        command["body"] = body
+        signed = f"{BASE}/cmd/set_mode\n{command['ts']}\n{body}".encode()
+        command["sig"] = hmac.new(SECRET.encode(), signed, hashlib.sha256).hexdigest()
+        assert (await _command(hass, mqtt_mock, "set_mode", command))["error"] == "invalid_json", body
+    # The secret is never published.
+    assert all(SECRET not in payload for _, payload, _ in _messages(mqtt_mock))
+
+
+async def test_the_documented_signature(hass: HomeAssistant, fake_powerwall, mqtt_mock, freezer) -> None:
+    """docs/mqtt.md's shell, Python and Node-RED examples sign this command so
+    (checked against openssl and Node): the bridge must take it."""
+    freezer.move_to("2025-12-12T11:46:00+00:00")  # 1765539960
+    await _setup(hass, {**COMMANDS, "mqtt_secret": "s3cr\u20act"})
+    freezer.tick(40)
+    command = {"ts": 1765540000, "body": '{"id":"1","percent":30}',
+               "sig": "84b743e9b05a053b247fbb500574874f6f5e02391817417d82782c3be06795ab"}
+    result = await _command(hass, mqtt_mock, "set_reserve", command)
+    assert result["ok"] is True and result["id"] == "1"
+
+
+async def test_signed_commands_before_a_restart(hass: HomeAssistant, fake_powerwall, mqtt_mock, freezer) -> None:
+    """A command signed before the bridge (re)started isn't run: the bridge
+    that saw it, and remembers its signature, is gone."""
+    entry = await _setup(hass, {**COMMANDS, "mqtt_secret": SECRET})
+    command = _sign("set_mode", {"mode": "backup"})
+    assert (await _command(hass, mqtt_mock, "set_mode", command))["ok"] is True
+    freezer.tick(5)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (await _command(hass, mqtt_mock, "set_mode", command))["error"] == "expired"
+    assert (await _command(hass, mqtt_mock, "set_mode", _sign("set_mode", {"mode": "backup"})))["ok"] is True
+
+
+async def test_signatures_remembered(hass: HomeAssistant, fake_powerwall, mqtt_mock, freezer) -> None:
+    """Signatures are forgotten once too old to be used again; while too many
+    are remembered, commands are refused rather than one forgotten."""
+    from custom_components.tesla_tedapi import mqtt_bridge  # noqa: PLC0415
+
+    await _setup(hass, {**COMMANDS, "mqtt_secret": SECRET})
+    with patch.object(mqtt_bridge, "MAX_SEEN_SIGNATURES", 2):
+        for percent in (20, 21):
+            command = _sign("set_reserve", {"percent": percent})
+            assert (await _command(hass, mqtt_mock, "set_reserve", command))["ok"] is True
+        result = await _command(hass, mqtt_mock, "set_reserve", _sign("set_reserve", {"percent": 22}))
+        assert result["error"] == "too_many_commands"
+        freezer.tick(61)
+        result = await _command(hass, mqtt_mock, "set_reserve", _sign("set_reserve", {"percent": 22}))
+        assert result["ok"] is True
 
 
 async def test_bad_commands(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:

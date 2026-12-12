@@ -353,7 +353,7 @@
           "mqtt_base_topic": "Nachrichten gehen an `Basis/power`, /battery, /energy, /settings, /status und /event/…. Buchstaben, Ziffern, _ und -, getrennt durch /. Jede Powerwall braucht ein eigenes.",
           "mqtt_commands": "Betriebsmodus, Notstromreserve, Netzladen und Netzeinspeisung, über `Basis/cmd/…`, mit denselben Prüfungen wie die Entitäten. Braucht eingeschaltete Veröffentlichung. Jeder, der an deinen Broker veröffentlichen kann, kann sie nutzen: schränke das mit den Zugriffsregeln des Brokers ein und setze ein Geheimnis.",
           "mqtt_battery_commands": "Batteriesteuerung, Laden und Entladen auf einen Stand, Fortsetzen und maximale Reserve, mit allen Grenzen der Aktionen. Nur mit eingeschalteten Einstellungsbefehlen. Lies zuerst „Sicherheit“.",
-          "mqtt_secret": "Ein Befehl läuft nur, wenn sein Feld token übereinstimmt. Pflicht für Befehle zur Batteriesteuerung. Alles, was die Befehls-Topics lesen kann, sieht es: schränke auch das Lesen mit den Zugriffsregeln des Brokers ein."
+          "mqtt_secret": "Mit einem Geheimnis muss jeder Befehl damit signiert sein (HMAC-SHA256, wie in der MQTT-Dokumentation der Integration); das Geheimnis selbst wird nie gesendet. Pflicht für Befehle zur Batteriesteuerung."
         }
       },
       "cloud_backup": {
@@ -1488,7 +1488,7 @@
     },
     "mqtt_battery_secret": {
       "title": "MQTT-Batteriebefehle brauchen ein Geheimnis",
-      "description": "Befehle zur Batteriesteuerung über MQTT sind für {name} eingeschaltet, aber es ist kein Befehlsgeheimnis gesetzt, daher werden sie abgelehnt (`secret_required`): Jeder, der an den Broker veröffentlichen kann, könnte die Batterie entladen oder laden. Setze ein Befehlsgeheimnis in den Optionen der Integration (**Konfigurieren → MQTT**) und sende es als `token`, oder schalte die Befehle zur Batteriesteuerung aus. Einstellungsbefehle funktionieren weiterhin."
+      "description": "Befehle zur Batteriesteuerung über MQTT sind für {name} eingeschaltet, aber es ist kein Befehlsgeheimnis gesetzt, daher werden sie abgelehnt (`secret_required`): Jeder, der an den Broker veröffentlichen kann, könnte die Batterie entladen oder laden. Setze ein Befehlsgeheimnis in den Optionen der Integration (**Konfigurieren → MQTT**) und signiere die Befehle damit (siehe die MQTT-Dokumentation der Integration), oder schalte die Befehle zur Batteriesteuerung aus. Einstellungsbefehle funktionieren weiterhin."
     },
     "gateway_address_changed": {
       "title": "Das Gateway von {name} hat vielleicht eine neue Adresse",

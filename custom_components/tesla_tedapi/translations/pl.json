@@ -353,7 +353,7 @@
           "mqtt_base_topic": "Wiadomości trafiają do `baza/power`, /battery, /energy, /settings, /status i /event/…. Litery, cyfry, _ i -, rozdzielone /. Każdy Powerwall potrzebuje własnego.",
           "mqtt_commands": "Tryb pracy, rezerwa zapasowa, ładowanie z sieci i eksport, z `baza/cmd/…`, z tymi samymi kontrolami co encje. Wymaga włączonego publikowania. Każdy, kto może publikować do Twojego brokera, może ich użyć: ogranicz to regułami dostępu brokera i ustaw sekret.",
           "mqtt_battery_commands": "Sterowanie baterią, ładowanie i rozładowanie do poziomu, wznowienie i maksymalna rezerwa, ze wszystkimi limitami akcji. Tylko z włączonymi poleceniami ustawień. Najpierw przeczytaj Bezpieczeństwo.",
-          "mqtt_secret": "Polecenie działa tylko wtedy, gdy jego pole token się zgadza. Wymagany dla poleceń sterowania baterią. Widzi go wszystko, co może czytać tematy poleceń: ogranicz też ich odczyt regułami dostępu brokera."
+          "mqtt_secret": "Z sekretem każde polecenie musi być nim podpisane (HMAC-SHA256, jak w dokumentacji MQTT integracji); sam sekret nigdy nie jest wysyłany. Wymagany dla poleceń sterowania baterią."
         }
       },
       "cloud_backup": {
@@ -1488,7 +1488,7 @@
     },
     "mqtt_battery_secret": {
       "title": "Polecenia baterii przez MQTT wymagają sekretu",
-      "description": "Polecenia sterowania baterią przez MQTT są włączone dla {name}, ale nie ustawiono sekretu poleceń, więc są odrzucane (`secret_required`): każdy, kto mógłby publikować do brokera, mógłby rozładować lub naładować baterię. Ustaw sekret poleceń w opcjach integracji (**Konfiguruj → MQTT**) i wysyłaj go jako `token` albo wyłącz polecenia sterowania baterią. Polecenia ustawień nadal działają."
+      "description": "Polecenia sterowania baterią przez MQTT są włączone dla {name}, ale nie ustawiono sekretu poleceń, więc są odrzucane (`secret_required`): każdy, kto mógłby publikować do brokera, mógłby rozładować lub naładować baterię. Ustaw sekret poleceń w opcjach integracji (**Konfiguruj → MQTT**) i podpisuj nim polecenia (zobacz dokumentację MQTT integracji) albo wyłącz polecenia sterowania baterią. Polecenia ustawień nadal działają."
     },
     "gateway_address_changed": {
       "title": "Brama {name} może mieć nowy adres",

@@ -353,7 +353,7 @@
           "mqtt_base_topic": "Messages go to `base/power`, /battery, /energy, /settings, /status and /event/…. Letters, digits, _ and -, separated by /. Each Powerwall needs its own.",
           "mqtt_commands": "Operation mode, backup reserve, grid charging and grid export, from `base/cmd/…`, with the same checks as the entities. Needs publishing on. Anyone who can publish to your broker can use them: restrict it with the broker's access rules, and set a secret.",
           "mqtt_battery_commands": "Battery dispatch, charge to and discharge to a level, resume, and max backup, with every limit of the actions. Only with setting commands on. Read Safety first.",
-          "mqtt_secret": "A command runs only if its token field matches. Required for battery control commands. Anything that can read the command topics sees it: restrict reading them with the broker's access rules too."
+          "mqtt_secret": "With a secret, every command must be signed with it (HMAC-SHA256, as in the integration's MQTT documentation); the secret itself is never sent. Required for battery control commands."
         }
       },
       "cloud_backup": {
@@ -1488,7 +1488,7 @@
     },
     "mqtt_battery_secret": {
       "title": "MQTT battery commands need a secret",
-      "description": "Battery control commands over MQTT are on for {name}, but no command secret is set, so they are refused (`secret_required`): anyone who could publish to the broker could drain or charge the battery. Set a command secret in the integration's options (**Configure → MQTT**) and send it as `token`, or turn battery control commands off. Setting commands still work."
+      "description": "Battery control commands over MQTT are on for {name}, but no command secret is set, so they are refused (`secret_required`): anyone who could publish to the broker could drain or charge the battery. Set a command secret in the integration's options (**Configure → MQTT**) and sign commands with it (see the integration's MQTT documentation), or turn battery control commands off. Setting commands still work."
     },
     "gateway_address_changed": {
       "title": "{name}'s gateway may have a new address",
