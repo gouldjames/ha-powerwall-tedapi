@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "La réserve de secours n'a pas été lue depuis la passerelle, le fonctionnement hors réseau ne peut donc pas se reconnecter à ce niveau. Réessayez quand la passerelle répond, ou indiquez min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Le niveau de batterie n'a pas été lu récemment depuis la passerelle, le niveau de reconnexion ne peut donc pas être vérifié. Réessayez quand la passerelle répond."
     }
   },
   "services": {

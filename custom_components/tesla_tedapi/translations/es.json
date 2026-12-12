@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "La reserva de respaldo no se ha leído de la pasarela, así que el funcionamiento sin red no puede reconectarse en ella. Inténtalo de nuevo cuando la pasarela responda, o indica min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "El nivel de batería no se ha leído de la pasarela recientemente, así que no se puede comprobar el nivel de reconexión. Inténtalo de nuevo cuando la pasarela responda."
     }
   },
   "services": {

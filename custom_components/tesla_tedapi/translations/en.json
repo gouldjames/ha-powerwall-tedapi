@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "The backup reserve hasn't been read from the gateway, so the off-grid run can't reconnect at it. Try again once the gateway answers, or set min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "The battery level hasn't been read from the gateway recently, so the reconnect level can't be checked. Try again once the gateway answers."
     }
   },
   "services": {

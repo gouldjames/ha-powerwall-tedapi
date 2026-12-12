@@ -23,17 +23,21 @@ from typing import Any
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
     CONTACTOR_POLL_SECONDS,
     CONTACTOR_WAIT_SECONDS,
+    DISPATCH_FRESH_READ_SECONDS,
     DOMAIN,
     EVENT_OFF_GRID_ENDED,
+    OFF_GRID_CHECK_SECONDS,
     OFF_GRID_CURTAIL_DAILY_MINUTES,
     OFF_GRID_CURTAIL_MIN_SOC,
+    OFF_GRID_STALE_POLLS,
+    OFF_GRID_STALE_SECONDS,
     RECONNECT_RETRY_SECONDS,
 )
 from .coordinator import TedapiCoordinator
@@ -116,6 +120,25 @@ class OffGridSession:
             return None
         return data.get("battery_level")
 
+    def _stale_limit(self) -> float:
+        """How old the battery level may be for a run with a reconnect level."""
+        interval = self.coordinator.update_interval
+        polls = interval.total_seconds() * OFF_GRID_STALE_POLLS if interval else 0
+        return max(float(OFF_GRID_STALE_SECONDS), polls)
+
+    def _level_age(self, since: datetime | None = None) -> float | None:
+        """Seconds since the gateway last gave a battery level (the coordinator
+        records it only from a real local reading), counted from `since` at
+        the latest, e.g. a run's start; None if there's neither."""
+        read_at = self.coordinator.battery_level_at
+        if since is not None and (read_at is None or since > read_at):
+            read_at = since
+        return None if read_at is None else (dt_util.utcnow() - read_at).total_seconds()
+
+    def _level_fresh(self) -> bool:
+        age = self._level_age()
+        return age is not None and age <= self._stale_limit() and isinstance(self._soc(), (int, float))
+
     # ---- control ----
 
     async def async_go_off_grid(self, minutes: int | None, min_soc: float | None, *,
@@ -140,6 +163,14 @@ class OffGridSession:
             min_soc = float(reserve)
             if curtailment:
                 min_soc = max(min_soc, float(OFF_GRID_CURTAIL_MIN_SOC))
+        if (min_soc is not None and not self._level_fresh()
+                and not (await self.coordinator.async_read_battery_level(DISPATCH_FRESH_READ_SECONDS)
+                         and self._level_fresh())):
+            # The reconnect level can't be checked on an old (or no) reading.
+            raise ServiceValidationError(
+                "The battery level hasn't been read recently, so the reconnect level can't be checked",
+                translation_domain=DOMAIN, translation_key="off_grid_battery_level_unknown",
+            )
         soc = self._soc()
         if min_soc is not None and isinstance(soc, (int, float)) and soc <= min_soc:
             raise ServiceValidationError(
@@ -266,7 +297,11 @@ class OffGridSession:
             await asyncio.sleep(CONTACTOR_POLL_SECONDS)
 
     def _arm(self) -> None:
-        self._unsubs = [self.coordinator.async_add_listener(self._check)]
+        self._unsubs = [
+            self.coordinator.async_add_listener(self._check),
+            # Also between polls, and while they fail (no listener update).
+            async_track_time_interval(self.hass, self._at_end, timedelta(seconds=OFF_GRID_CHECK_SECONDS)),
+        ]
         if self.state and self.state.ends:
             self._unsubs.append(async_track_point_in_utc_time(self.hass, self._at_end, self.state.ends))
 
@@ -277,12 +312,15 @@ class OffGridSession:
 
     @callback
     def _at_end(self, _now: datetime) -> None:
+        """The end time, or the periodic check."""
         self._check()
 
     @callback
     def _check(self) -> None:
-        """After each poll and at the end time: reconnect when the run is over or
-        the battery is low; forget the run if the grid came back elsewhere."""
+        """After each poll, every minute and at the end time: reconnect when
+        the run is over, the battery is low, or with a reconnect level, when
+        the battery level hasn't been read for too long to check it; forget
+        the run if the grid came back elsewhere."""
         state = self.state
         if state is None or self._busy:
             return
@@ -298,6 +336,10 @@ class OffGridSession:
             reason = "completed"
         elif state.min_soc is not None and isinstance(soc, (int, float)) and soc <= state.min_soc:
             reason = "min_soc"
+        elif state.min_soc is not None and (self._level_age(state.started) or 0.0) > self._stale_limit():
+            # Without a recent reading the reconnect level can't be checked:
+            # rather than let the house drain the battery unseen, reconnect.
+            reason = "no_reading"
         if reason and (self._retry_at is None or time.monotonic() >= self._retry_at):
             self._busy = True
             self.hass.async_create_task(self._async_auto_reconnect(reason))

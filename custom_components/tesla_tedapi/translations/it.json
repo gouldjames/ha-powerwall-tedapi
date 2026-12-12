@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "La riserva di backup non è stata letta dal gateway, quindi il funzionamento off-grid non può ricollegarsi a quel livello. Riprova quando il gateway risponde, oppure imposta min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Il livello della batteria non è stato letto di recente dal gateway, quindi il livello di ricollegamento non può essere verificato. Riprova quando il gateway risponde."
     }
   },
   "services": {

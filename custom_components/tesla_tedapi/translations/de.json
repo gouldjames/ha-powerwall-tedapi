@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "Die Backup-Reserve wurde nicht vom Gateway gelesen, daher kann sich der Inselbetrieb nicht an ihr wieder mit dem Netz verbinden. Versuche es erneut, sobald das Gateway antwortet, oder gib min_soc an."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Der Batteriestand wurde in letzter Zeit nicht vom Gateway gelesen, daher kann der Wiederverbindungsstand nicht geprüft werden. Versuche es erneut, sobald das Gateway antwortet."
     }
   },
   "services": {

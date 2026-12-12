@@ -298,6 +298,14 @@ CONTACTOR_WAIT_SECONDS = 90
 CONTACTOR_POLL_SECONDS = 5
 # An automatic reconnect that fails is tried again this often.
 RECONNECT_RETRY_SECONDS = 60
+# An off-grid run is checked this often, besides after each poll, so a
+# reconnect is retried and a missing reading noticed while polls fail.
+OFF_GRID_CHECK_SECONDS = 60
+# How old the battery level may be (or 3 polling intervals, if longer) for
+# an off-grid run with a reconnect level to start or go on: past it, the
+# level can't be checked and the run reconnects rather than drain unseen.
+OFF_GRID_STALE_SECONDS = 600
+OFF_GRID_STALE_POLLS = 3
 # Off-grid as last-resort solar curtailment (go_off_grid with curtailment,
 # 2.9.0): such runs stop at this battery level (or the backup reserve, if
 # higher) unless min_soc is given, add up to at most this many minutes a day

@@ -10,7 +10,11 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+)
 
 from custom_components.tesla_tedapi.const import DOMAIN, EVENT_OFF_GRID_ENDED
 
@@ -283,3 +287,92 @@ async def test_no_battery_check_without_readings(hass: HomeAssistant, fake_power
     assert session.state is not None
     await session._async_end("requested")
     await session._async_end("requested")  # nothing left to end
+
+
+async def _tick(hass: HomeAssistant, seconds: int = 61) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_go_off_grid_needs_a_fresh_battery_level(hass: HomeAssistant, fake_powerwall) -> None:
+    """With a reconnect level, an old battery level is read once more; if
+    that gives none, the run doesn't start (its level couldn't be checked)."""
+    entry = await _setup(hass, V1R)
+    coordinator = entry.runtime_data.coordinator
+    coordinator.battery_level_at = dt_util.utcnow() - timedelta(hours=1)
+    with patch.object(coordinator, "async_read_battery_level", return_value=False), \
+            pytest.raises(ServiceValidationError) as err:
+        await _go(hass)
+    assert err.value.translation_key == "off_grid_battery_level_unknown"
+    assert _islands(fake_powerwall) == []
+    # The extra read gives a fresh level: it starts.
+    await _go(hass)
+    assert entry.runtime_data.off_grid.state is not None
+    assert (dt_util.utcnow() - coordinator.battery_level_at).total_seconds() < 60
+
+
+async def test_reconnects_without_a_recent_battery_level(hass: HomeAssistant, fake_powerwall) -> None:
+    """While no reading comes (here no poll at all), the minute check
+    reconnects once the battery level is too old to check the reconnect
+    level, rather than let the house drain the battery unseen."""
+    entry = await _setup(hass, V1R)
+    events = async_capture_events(hass, EVENT_OFF_GRID_ENDED)
+    await _go(hass, duration_minutes=120)
+    await hass.async_block_till_done()
+    session = entry.runtime_data.off_grid
+    coordinator = entry.runtime_data.coordinator
+    coordinator.data["local_ok"] = False
+    await _tick(hass)
+    assert session.state is not None  # the level is still recent
+    coordinator.battery_level_at = dt_util.utcnow() - timedelta(minutes=11)
+    session.state.started -= timedelta(minutes=11)
+    await _tick(hass)
+    assert session.state is None
+    assert _islands(fake_powerwall)[-1] == ("island", 1)
+    assert [e.data["reason"] for e in events] == ["no_reading"]
+
+
+async def test_no_reading_counts_from_the_start_of_the_run(hass: HomeAssistant, fake_powerwall) -> None:
+    """A run picked up after a restart while the gateway gave no level yet
+    has the time since it started to get one."""
+    entry = await _setup(hass, V1R)
+    await _go(hass)
+    await hass.async_block_till_done()
+    session = entry.runtime_data.off_grid
+    entry.runtime_data.coordinator.battery_level_at = None
+    session._check()
+    assert session.state is not None
+    session.state.started -= timedelta(minutes=11)
+    session._check()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert session.state is None and session.last_end_reason == "no_reading"
+
+
+async def test_no_reconnect_level_no_reading_check(hass: HomeAssistant, fake_powerwall) -> None:
+    """A run saved without a reconnect level (by an earlier version) ends only at its
+    end time or when asked to."""
+    entry = await _setup(hass, V1R)
+    await _go(hass)
+    await hass.async_block_till_done()
+    session = entry.runtime_data.off_grid
+    session.state.min_soc = None
+    session.state.started -= timedelta(hours=2)
+    entry.runtime_data.coordinator.battery_level_at = None
+    await _tick(hass)
+    assert session.state is not None
+
+
+async def test_minute_check_retries_a_failed_reconnect(hass: HomeAssistant, fake_powerwall) -> None:
+    """A failed automatic reconnect is tried again every minute, also while
+    polls don't update the listeners."""
+    entry = await _setup(hass, V1R)
+    await _go(hass, duration_minutes=30)
+    session = entry.runtime_data.off_grid
+    session.state.ends = dt_util.utcnow() - timedelta(seconds=1)
+    fake_powerwall.contactor_answers = False
+    await _tick(hass)
+    assert session.state is not None and session._retry_at is not None
+    fake_powerwall.contactor_answers = True
+    session._retry_at = 0
+    await _tick(hass)
+    assert session.state is None and session.last_end_reason == "completed"

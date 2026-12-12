@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "A reserva de backup não foi lida do gateway, então o período fora da rede não pode reconectar nela. Tente de novo quando o gateway responder, ou informe min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "O nível da bateria não foi lido do gateway recentemente, então o nível de reconexão não pode ser verificado. Tente de novo quando o gateway responder."
     }
   },
   "services": {

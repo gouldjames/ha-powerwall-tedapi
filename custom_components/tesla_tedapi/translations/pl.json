@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "Rezerwa awaryjna nie została odczytana z bramy, więc praca bez sieci nie może się na niej ponownie podłączyć. Spróbuj ponownie, gdy brama odpowie, albo podaj min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Poziom baterii nie był ostatnio odczytany z bramy, więc nie można sprawdzić poziomu ponownego podłączenia. Spróbuj ponownie, gdy brama odpowie."
     }
   },
   "services": {

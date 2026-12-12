@@ -1051,6 +1051,9 @@
     },
     "off_grid_reserve_unknown": {
       "message": "De back-upreserve is niet van de gateway gelezen, dus de off-grid-periode kan daar niet opnieuw verbinden. Probeer het opnieuw zodra de gateway reageert, of geef min_soc op."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Het batterijniveau is de laatste tijd niet van de gateway gelezen, dus het herverbindingsniveau kan niet worden gecontroleerd. Probeer het opnieuw zodra de gateway reageert."
     }
   },
   "services": {

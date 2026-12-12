@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Safety:** an off-grid run with a reconnect level no longer goes on blind. It starts only on a recent battery level (one extra read is tried), and reconnects (`reason: no_reading`) once the level hasn't been read for 10 minutes, or 3 polling intervals if longer. Its checks, and the retry of a failed reconnect, now also run every minute while polls fail.
 - **Safety:** a discharge (`dispatch_battery_power`, `discharge_only`, and over MQTT) that should stop at the backup reserve, and an off-grid run without `min_soc`, are refused while the reserve hasn't been read. Before, they ran with no floor at all. Pass `min_soc` to run anyway.
 - Tesla tariff: with `only_if_changed`, rates Tesla never showed (the **Tesla tariff not applied** repair) are sent again on the next call, not skipped as already sent.
 - A change made through the cloud backup is checked only against a full reading. With fast power polling, a power-only reading carried the setting from before the change and could raise the mismatch repair for a change Tesla had applied.
