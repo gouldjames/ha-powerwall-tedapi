@@ -1456,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla heeft een ander tarief opgeslagen",
-      "description": "Het tarief is via {backend} verzonden, maar de prijzen die Tesla teruggeeft wijken af. Controleer het tarief in de Tesla-app; deze melding verdwijnt zodra Tesla de verzonden prijzen toont."
+      "description": "Het tarief is via {backend} verzonden, maar de prijzen die Tesla teruggeeft, of de tijden waarop ze gelden, wijken af. Controleer het tarief in de Tesla-app; deze melding verdwijnt zodra Tesla het verzonden tarief toont."
     },
     "powerwall_follower_hidden": {
       "title": "Er ontbreekt een Powerwall 3 in de metingen",

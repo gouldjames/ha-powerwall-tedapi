@@ -1456,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla stored a different tariff",
-      "description": "The tariff was sent through {backend}, but the rates Tesla returns differ from the ones sent. Check the tariff in the Tesla app; this notice clears once Tesla shows the rates sent."
+      "description": "The tariff was sent through {backend}, but the rates Tesla returns, or the times they apply, differ from the ones sent. Check the tariff in the Tesla app; this notice clears once Tesla shows the tariff sent."
     },
     "powerwall_follower_hidden": {
       "title": "A Powerwall 3 is missing from the readings",

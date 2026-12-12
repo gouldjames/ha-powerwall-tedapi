@@ -1456,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla a enregistré un autre tarif",
-      "description": "Le tarif a été envoyé via {backend}, mais les prix renvoyés par Tesla diffèrent. Vérifiez le tarif dans l'application Tesla ; cet avis disparaît dès que Tesla affiche les prix envoyés."
+      "description": "Le tarif a été envoyé via {backend}, mais les prix renvoyés par Tesla, ou les heures où ils s'appliquent, diffèrent. Vérifiez le tarif dans l'application Tesla ; cet avis disparaît dès que Tesla affiche le tarif envoyé."
     },
     "powerwall_follower_hidden": {
       "title": "Un Powerwall 3 manque dans les mesures",

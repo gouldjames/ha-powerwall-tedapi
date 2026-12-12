@@ -1456,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla hat einen anderen Tarif gespeichert",
-      "description": "Der Tarif wurde über {backend} gesendet, aber die von Tesla zurückgegebenen Preise weichen ab. Prüfe den Tarif in der Tesla-App; dieser Hinweis verschwindet, sobald Tesla die gesendeten Preise zeigt."
+      "description": "Der Tarif wurde über {backend} gesendet, aber die von Tesla zurückgegebenen Preise oder ihre Zeiten weichen ab. Prüfe den Tarif in der Tesla-App; dieser Hinweis verschwindet, sobald Tesla den gesendeten Tarif zeigt."
     },
     "powerwall_follower_hidden": {
       "title": "Eine Powerwall 3 fehlt in den Messwerten",

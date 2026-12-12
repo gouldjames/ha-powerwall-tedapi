@@ -1456,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "A Tesla salvou outra tarifa",
-      "description": "A tarifa foi enviada por {backend}, mas os preços que a Tesla retorna são diferentes. Confira a tarifa no app da Tesla; este aviso some quando a Tesla mostrar os preços enviados."
+      "description": "A tarifa foi enviada por {backend}, mas os preços que a Tesla retorna, ou os horários em que valem, são diferentes. Confira a tarifa no app da Tesla; este aviso some quando a Tesla mostrar a tarifa enviada."
     },
     "powerwall_follower_hidden": {
       "title": "Um Powerwall 3 está faltando nas leituras",

@@ -1456,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla zapisała inną taryfę",
-      "description": "Taryfę wysłano przez {backend}, ale ceny zwracane przez Teslę są inne. Sprawdź taryfę w aplikacji Tesla; to powiadomienie zniknie, gdy Tesla pokaże wysłane ceny."
+      "description": "Taryfę wysłano przez {backend}, ale ceny zwracane przez Teslę albo godziny ich obowiązywania są inne. Sprawdź taryfę w aplikacji Tesla; to powiadomienie zniknie, gdy Tesla pokaże wysłaną taryfę."
     },
     "powerwall_follower_hidden": {
       "title": "Brak jednego Powerwall 3 w odczytach",

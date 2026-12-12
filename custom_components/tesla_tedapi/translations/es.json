@@ -1456,7 +1456,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla guardó otra tarifa",
-      "description": "La tarifa se envió a través de {backend}, pero los precios que devuelve Tesla son distintos. Revisa la tarifa en la app de Tesla; este aviso desaparece cuando Tesla muestra los precios enviados."
+      "description": "La tarifa se envió a través de {backend}, pero los precios que devuelve Tesla, o las horas en que se aplican, son distintos. Revisa la tarifa en la app de Tesla; este aviso desaparece cuando Tesla muestra la tarifa enviada."
     },
     "powerwall_follower_hidden": {
       "title": "Falta un Powerwall 3 en las lecturas",

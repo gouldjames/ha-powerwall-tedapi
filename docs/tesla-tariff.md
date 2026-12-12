@@ -111,7 +111,7 @@ How the fields work:
 | `would_send` | The payload. |
 | `backend` | The backup it would go through. |
 | `warnings` | What Tesla would change or leave unpriced: negative rates (Tesla stores 0), sell rates above the buy rate (Tesla raises the buy rate to match), times of the week in no period (or in two), days of the year in no season (or in two), seasons without months, prices without a period and periods without a buy price, and a missing `sell_tariff`. |
-| `unchanged` | Whether these rates are the ones last sent or the ones Tesla already shows. |
+| `unchanged` | Whether these rates, at these times, are the ones last sent or the ones Tesla already shows. |
 
 ```yaml
 action: tesla_tedapi.set_tariff
@@ -148,7 +148,7 @@ The response's `status`:
 |---|---|
 | `confirmed` | Tesla shows the new rates. |
 | `pending` | Tesla doesn't show them yet. The Owner API can take up to 30 minutes; it's checked again after 35 minutes, and a repair appears only if it still doesn't show then. |
-| `mismatch` | A full read-back through the Fleet API shows other rates. A repair says so. |
+| `mismatch` | A full read-back through the Fleet API shows other rates, or the rates at other times. A repair says so. |
 | `unchanged` | `only_if_changed` and nothing changed: nothing was sent. |
 
 ## Following dynamic prices

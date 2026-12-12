@@ -618,7 +618,7 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._tariff_wanted: dict[str, Any] | None = None
         self._tariff_pending: list[tuple[float, dict[str, Any]]] = []
         self._tariff_check_at: float | None = None
-        self._tariff_last_sent: dict[Any, float] | None = None
+        self._tariff_last_sent: tuple[Any, ...] | None = None
         # Settings can be changed over a signed connection, or through the cloud.
         self.control_enabled: bool = self._conn_mode == MODE_V1R or self.cloud_enabled
 
@@ -1520,7 +1520,7 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         backend = await self.hass.async_add_executor_job(self._write_tariff, tou_settings)
         _LOGGER.info("Tesla tariff written through %s", backend.label)
         self._tariff_wanted = wanted
-        self._tariff_last_sent = tariff_mod.as_tesla_stores(wanted)
+        self._tariff_last_sent = tariff_mod.tariff_key(wanted)
         waits = {"full": TARIFF_READBACK_WAITS, "once": (TARIFF_READBACK_ONCE_SECONDS,)}.get(read_back, ())
         confirmed = await self._read_back_tariff(backend, waits) if waits else False
         if confirmed:
@@ -1539,9 +1539,9 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _tariff_unchanged(self, wanted: dict[str, Any]) -> bool:
         """Whether these are the rates last sent, or the ones Tesla shows."""
-        if self._tariff_last_sent is not None and tariff_mod.as_tesla_stores(wanted) == self._tariff_last_sent:
+        if self._tariff_last_sent is not None and tariff_mod.tariff_key(wanted) == self._tariff_last_sent:
             return True
-        return tariff_mod.same_rates(wanted, tariff_mod.normalize(self.tariff))
+        return tariff_mod.same_tariff(wanted, tariff_mod.normalize(self.tariff))
 
     def _tariff_add_pending(self, wanted: dict[str, Any]) -> None:
         self._tariff_pending = [*self._tariff_pending, (time.monotonic(), wanted)][-TARIFF_PENDING_MAX:]
@@ -1561,7 +1561,7 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             if isinstance(actual, dict) and actual:
                 self.tariff, self.tariff_backend = actual, backend.label
-                if tariff_mod.same_rates(self._tariff_wanted, tariff_mod.normalize(actual)):
+                if tariff_mod.same_tariff(self._tariff_wanted, tariff_mod.normalize(actual)):
                     return True
         return False
 
@@ -1591,10 +1591,10 @@ class TedapiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._tariff_wanted is None:
             return
         actual = tariff_mod.normalize(self.tariff)
-        if tariff_mod.same_rates(self._tariff_wanted, actual):
+        if tariff_mod.same_tariff(self._tariff_wanted, actual):
             self._tariff_matches()
             return
-        shown = [i for i, (_, rates) in enumerate(self._tariff_pending) if tariff_mod.same_rates(rates, actual)]
+        shown = [i for i, (_, rates) in enumerate(self._tariff_pending) if tariff_mod.same_tariff(rates, actual)]
         if shown:
             self._tariff_pending = self._tariff_pending[shown[-1] + 1:]
         if self._tariff_pending and self._tariff_pending[0][0] + TARIFF_PENDING_SECONDS <= time.monotonic():

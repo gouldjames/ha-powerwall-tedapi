@@ -273,6 +273,87 @@ def _overdue(coordinator, minutes: float = 36) -> None:
     coordinator._tariff_check_at = 0
 
 
+def _with_periods(base: dict, periods: dict) -> dict:
+    out = copy.deepcopy(base)
+    out["seasons"]["Year"]["tou_periods"] = periods
+    return out
+
+
+# TARIFF's periods with ON_PEAK an hour later (17:00-24:00): the same rates.
+MOVED = {
+    "OFF_PEAK": [{"fromDayOfWeek": 0, "toDayOfWeek": 6, "fromHour": 11, "toHour": 14}],
+    "ON_PEAK": [{"fromDayOfWeek": 0, "toDayOfWeek": 6, "fromHour": 17, "toHour": 0}],
+    "PARTIAL_PEAK": [{"fromDayOfWeek": 0, "toDayOfWeek": 6, "fromHour": 0, "toHour": 11},
+                     {"fromDayOfWeek": 0, "toDayOfWeek": 6, "fromHour": 14, "toHour": 17}],
+}
+
+
+def test_same_tariff_ignores_how_tesla_lays_out_the_times() -> None:
+    """Ranges split, reordered, with zero fields left out, and a season with
+    no dates: the same tariff."""
+    relaid = _with_periods(TARIFF, {
+        "PARTIAL_PEAK": [{"toDayOfWeek": 6, "fromHour": 14, "toHour": 16},
+                         {"toDayOfWeek": 6, "fromHour": 0, "toHour": 11},
+                         {"toDayOfWeek": 6, "fromHour": 23}],
+        "ON_PEAK": [{"toDayOfWeek": 6, "fromHour": 16, "toHour": 23}],
+        "OFF_PEAK": [{"toDayOfWeek": 6, "fromHour": 11, "toHour": 14}],
+    })
+    relaid["seasons"]["Unused"] = {"tou_periods": {}}
+    assert tariff.same_tariff(tariff.normalize(TARIFF), tariff.normalize(relaid))
+    # The write format of the same tariff.
+    same = {**V2, "energy_charges": {"ALL": {"rates": {"ALL": 0}},
+                                     "Year": {"rates": {"OFF_PEAK": 0.0, "ON_PEAK": 0.583, "PARTIAL_PEAK": 0.44}}}}
+    assert tariff.same_tariff(tariff.normalize(TARIFF), tariff.normalize(same))
+    assert not tariff.same_tariff(None, tariff.normalize(TARIFF))
+    # A range from a time to the same time is the whole day.
+    whole_day = _with_periods(TARIFF, {"ON_PEAK": [{"toDayOfWeek": 6}]})
+    halves = _with_periods(TARIFF, {"ON_PEAK": [{"toDayOfWeek": 6, "toHour": 12}, {"toDayOfWeek": 6, "fromHour": 12}]})
+    assert tariff.same_tariff(tariff.normalize(whole_day), tariff.normalize(halves))
+
+
+def test_same_tariff_sees_periods_at_other_times() -> None:
+    """The same rates in periods moved to other hours, or other days, are a
+    different tariff (same_rates alone didn't see it)."""
+    norm = tariff.normalize(TARIFF)
+    moved = tariff.normalize(_with_periods(TARIFF, MOVED))
+    assert tariff.same_rates(norm, moved) and not tariff.same_tariff(norm, moved)
+    weekdays = copy.deepcopy(TARIFF)
+    weekdays["seasons"]["Year"]["tou_periods"]["ON_PEAK"][0]["toDayOfWeek"] = 4
+    assert not tariff.same_tariff(norm, tariff.normalize(weekdays))
+    # Another season's dates.
+    summer = copy.deepcopy(TARIFF)
+    summer["seasons"]["Year"]["toMonth"] = 6
+    assert not tariff.same_tariff(norm, tariff.normalize(summer))
+
+
+async def test_set_tariff_times_are_read_back(hass: HomeAssistant, fake_powerwall) -> None:
+    """Tesla shows the rates sent but in periods at other times: not
+    confirmed, and with only_if_changed new times are sent."""
+    entry = await _setup(hass, {**V1R, **ACCOUNT}, {"tesla_tariff": True})
+    coordinator = entry.runtime_data.coordinator
+    pw = cloud(fake_powerwall)
+    tariff_writes = lambda: [w for w in pw.writes if w[0] == "tariff"]  # noqa: E731
+    fake_powerwall.tariff_applied = _with_periods(TARIFF, MOVED)
+    same = {**V2, "energy_charges": {"ALL": {"rates": {"ALL": 0}},
+                                     "Year": {"rates": {"OFF_PEAK": 0.0, "ON_PEAK": 0.583, "PARTIAL_PEAK": 0.44}}}}
+    resp = await _call(hass, "set_tariff", tou_settings={"tariff_content_v2": same}, dry_run=False)
+    assert resp["status"] == "pending"
+    _overdue(coordinator)
+    await coordinator.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"tariff_write_{entry.entry_id}") is not None
+    # Tesla shows the moved times: the same rates at the old times are a change.
+    resp = await _call(hass, "set_tariff", tou_settings={"tariff_content_v2": same}, dry_run=True)
+    assert resp["unchanged"] is False
+    moved_v2 = copy.deepcopy(same)
+    moved_v2["seasons"]["Year"]["tou_periods"] = {name: {"periods": ranges} for name, ranges in MOVED.items()}
+    resp = await _call(hass, "set_tariff", tou_settings={"tariff_content_v2": moved_v2}, dry_run=True)
+    assert resp["unchanged"] is True
+    writes = len(tariff_writes())
+    resp = await _call(hass, "set_tariff", tou_settings={"tariff_content_v2": same}, dry_run=False,
+                       only_if_changed=True)
+    assert resp["status"] != "unchanged" and len(tariff_writes()) == writes + 1
+
+
 async def test_set_tariff_mismatch_raises_repair(hass: HomeAssistant, fake_powerwall) -> None:
     """Owner API: a write it doesn't show yet is pending; the repair comes
     only if the next tariff read still shows other rates."""
