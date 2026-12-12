@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "El tiempo desconectado permitido hoy para limitar la solar ({minutes} min) se ha agotado."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "La reserva de respaldo no se ha leído de la pasarela, así que la descarga no puede detenerse en ella. Inténtalo de nuevo cuando la pasarela responda, o indica min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "La reserva de respaldo no se ha leído de la pasarela, así que el funcionamiento sin red no puede reconectarse en ella. Inténtalo de nuevo cuando la pasarela responda, o indica min_soc."
     }
   },
   "services": {

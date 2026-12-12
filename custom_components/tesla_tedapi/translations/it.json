@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "Il tempo fuori rete consentito oggi per limitare il solare ({minutes} min) è esaurito."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "La riserva di backup non è stata letta dal gateway, quindi la scarica non può fermarsi lì. Riprova quando il gateway risponde, oppure imposta min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "La riserva di backup non è stata letta dal gateway, quindi il funzionamento off-grid non può ricollegarsi a quel livello. Riprova quando il gateway risponde, oppure imposta min_soc."
     }
   },
   "services": {

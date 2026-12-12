@@ -129,12 +129,17 @@ class OffGridSession:
                 translation_placeholders={"status": str(status)},
             )
         if min_soc is None:
-            # Never run the house below the backup reserve unless asked to.
+            # Never run the house below the backup reserve unless asked to,
+            # and don't start without that floor while the reserve isn't known.
             reserve = data.get("reserve")
-            if isinstance(reserve, (int, float)):
-                min_soc = float(reserve)
+            if not isinstance(reserve, (int, float)) or isinstance(reserve, bool):
+                raise ServiceValidationError(
+                    "The backup reserve is not known, so the run can't reconnect at it: give min_soc",
+                    translation_domain=DOMAIN, translation_key="off_grid_reserve_unknown",
+                )
+            min_soc = float(reserve)
             if curtailment:
-                min_soc = max(min_soc or 0.0, float(OFF_GRID_CURTAIL_MIN_SOC))
+                min_soc = max(min_soc, float(OFF_GRID_CURTAIL_MIN_SOC))
         soc = self._soc()
         if min_soc is not None and isinstance(soc, (int, float)) and soc <= min_soc:
             raise ServiceValidationError(

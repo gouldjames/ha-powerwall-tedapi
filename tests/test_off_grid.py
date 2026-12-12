@@ -85,6 +85,20 @@ async def test_go_off_grid_refused_on_low_battery(hass: HomeAssistant, fake_powe
     assert _islands(fake_powerwall) == []
 
 
+@pytest.mark.parametrize("curtailment", [False, True])
+async def test_go_off_grid_needs_a_known_reserve(hass: HomeAssistant, fake_powerwall, curtailment) -> None:
+    """Without min_soc the run reconnects at the backup reserve: while the
+    reserve isn't known it doesn't start, rather than run with no floor."""
+    entry = await _setup(hass, V1R)
+    entry.runtime_data.coordinator.data["reserve"] = None
+    with pytest.raises(ServiceValidationError) as err:
+        await _go(hass, curtailment=curtailment)
+    assert err.value.translation_key == "off_grid_reserve_unknown"
+    assert _islands(fake_powerwall) == []
+    await _go(hass, min_soc=30)
+    assert entry.runtime_data.off_grid.state.min_soc == 30
+
+
 async def test_go_off_grid_refused_by_gateway(hass: HomeAssistant, fake_powerwall) -> None:
     await _setup(hass, V1R)
     fake_powerwall.contactor_answers = False

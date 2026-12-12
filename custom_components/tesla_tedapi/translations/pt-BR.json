@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "O tempo fora da rede permitido hoje para limitar a solar ({minutes} min) se esgotou."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "A reserva de backup não foi lida do gateway, então a descarga não pode parar nela. Tente de novo quando o gateway responder, ou informe min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "A reserva de backup não foi lida do gateway, então o período fora da rede não pode reconectar nela. Tente de novo quando o gateway responder, ou informe min_soc."
     }
   },
   "services": {

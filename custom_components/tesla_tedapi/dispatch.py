@@ -209,9 +209,14 @@ class DispatchSession:
         if discharges and min_soc is None and options.get(CONF_DISPATCH_FLOOR_RESERVE, True):
             # Without a floor a discharge would run the battery below the backup
             # reserve; stop there unless the caller gives min_soc.
+            # Refused, not run without a floor, while the reserve isn't known.
             reserve = (self.coordinator.data or {}).get("reserve")
-            if isinstance(reserve, (int, float)):
-                min_soc = float(reserve)
+            if not isinstance(reserve, (int, float)) or isinstance(reserve, bool):
+                raise ServiceValidationError(
+                    "The backup reserve is not known, so the discharge can't stop at it: give min_soc",
+                    translation_domain=DOMAIN, translation_key="dispatch_reserve_unknown",
+                )
+            min_soc = float(reserve)
         now = dt_util.utcnow()
         state = DispatchState(power_watts, now, now + timedelta(seconds=duration_seconds),
                               min_soc, max_soc, target, freeze, float(abs(asked)))

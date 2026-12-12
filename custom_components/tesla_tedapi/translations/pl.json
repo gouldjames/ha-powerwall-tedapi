@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "Dozwolony dziś czas odłączenia od sieci w celu ograniczenia PV ({minutes} min) został wykorzystany."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "Rezerwa awaryjna nie została odczytana z bramy, więc rozładowanie nie może się na niej zatrzymać. Spróbuj ponownie, gdy brama odpowie, albo podaj min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "Rezerwa awaryjna nie została odczytana z bramy, więc praca bez sieci nie może się na niej ponownie podłączyć. Spróbuj ponownie, gdy brama odpowie, albo podaj min_soc."
     }
   },
   "services": {

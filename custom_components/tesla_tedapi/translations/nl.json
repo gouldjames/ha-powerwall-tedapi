@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "De vandaag toegestane off-grid tijd om zonne-energie te begrenzen ({minutes} min) is op."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "De back-upreserve is niet van de gateway gelezen, dus de ontlading kan daar niet stoppen. Probeer het opnieuw zodra de gateway reageert, of geef min_soc op."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "De back-upreserve is niet van de gateway gelezen, dus de off-grid-periode kan daar niet opnieuw verbinden. Probeer het opnieuw zodra de gateway reageert, of geef min_soc op."
     }
   },
   "services": {

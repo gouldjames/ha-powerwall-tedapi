@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "Die heute erlaubte netzgetrennte Zeit zur Abregelung ({minutes} min) ist aufgebraucht."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "Die Backup-Reserve wurde nicht vom Gateway gelesen, daher kann die Entladung nicht an ihr anhalten. Versuche es erneut, sobald das Gateway antwortet, oder gib min_soc an."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "Die Backup-Reserve wurde nicht vom Gateway gelesen, daher kann sich der Inselbetrieb nicht an ihr wieder mit dem Netz verbinden. Versuche es erneut, sobald das Gateway antwortet, oder gib min_soc an."
     }
   },
   "services": {

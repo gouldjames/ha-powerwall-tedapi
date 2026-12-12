@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "Le temps hors réseau permis aujourd'hui pour écrêter le solaire ({minutes} min) est épuisé."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "La réserve de secours n'a pas été lue depuis la passerelle, la décharge ne peut donc pas s'y arrêter. Réessayez quand la passerelle répond, ou indiquez min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "La réserve de secours n'a pas été lue depuis la passerelle, le fonctionnement hors réseau ne peut donc pas se reconnecter à ce niveau. Réessayez quand la passerelle répond, ou indiquez min_soc."
     }
   },
   "services": {

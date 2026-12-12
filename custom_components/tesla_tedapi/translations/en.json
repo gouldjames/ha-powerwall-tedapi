@@ -1045,6 +1045,12 @@
     },
     "off_grid_daily_limit": {
       "message": "The off-grid time for curtailment allowed today ({minutes} min) is used up."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "The backup reserve hasn't been read from the gateway, so the discharge can't stop at it. Try again once the gateway answers, or set min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "The backup reserve hasn't been read from the gateway, so the off-grid run can't reconnect at it. Try again once the gateway answers, or set min_soc."
     }
   },
   "services": {
