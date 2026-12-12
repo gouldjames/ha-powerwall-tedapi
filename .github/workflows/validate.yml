@@ -12,6 +12,10 @@ permissions: {}
 jobs:
   hassfest:
     runs-on: ubuntu-latest
+    # Read access, for the checkout of a private copy (a public repository
+    # is readable without it).
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - uses: home-assistant/actions/hassfest@master
