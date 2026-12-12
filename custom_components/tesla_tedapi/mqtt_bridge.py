@@ -107,6 +107,8 @@ COMMAND_MAX_AGE_SECONDS = 60
 # Signatures remembered at most (only valid ones are): beyond it, a command
 # is refused rather than one forgotten that could then be sent again.
 MAX_SEEN_SIGNATURES = 512
+# A ts beyond this (s) isn't a time (and too large for a float).
+MAX_TS = 2**40
 # Without Home Assistant's MQTT client, start is tried again this often (s):
 # the MQTT integration may be set up later.
 RETRY_SECONDS = 300
@@ -247,6 +249,7 @@ class MqttBridge:
         # and the signatures used since, with their ts.
         self._since = int(dt_util.utcnow().timestamp())
         self._seen: dict[str, int] = {}
+        self._token_warned = False
 
     async def async_start(self) -> bool:
         """Start publishing once Home Assistant's MQTT client is there. False,
@@ -376,9 +379,16 @@ class MqttBridge:
         """A signed command's fields, or why it's refused."""
         sig, ts, fields = body.get("sig"), body.get("ts"), body.get("body")
         if sig is None:
+            if "token" in body and not self._token_warned:
+                # The secret as a plain field, as earlier versions took it:
+                # automations sending it would otherwise just stop working.
+                self._token_warned = True
+                _LOGGER.warning("%s: an MQTT command came with the command secret as \"token\"; commands are now "
+                                "signed with it instead (see Signed commands in the MQTT documentation)",
+                                scrub(self.entry.title))
             return "signature_required", None
         if (not isinstance(sig, str) or not isinstance(fields, str)
-                or not isinstance(ts, int) or isinstance(ts, bool)):
+                or not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts < MAX_TS):
             return "unauthorized", None
         signed = f"{self.base}/cmd/{action}\n{ts}\n{fields}".encode()
         wanted = hmac.new(self._secret.encode(), signed, hashlib.sha256).hexdigest()

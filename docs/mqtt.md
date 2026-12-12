@@ -144,7 +144,7 @@ const sig = crypto.createHmac('sha256', env.get('TEDAPI_MQTT_SECRET'))
 return {topic, payload: JSON.stringify({ts, body, sig})};
 ```
 
-The integration's tests check these three sign the example above as the integration expects.
+To check your own client: with the secret `s3cr€t`, the topic `tesla_tedapi/powerwall/cmd/set_reserve`, `ts` 1765540000 and the body `{"id":"1","percent":30}`, `sig` is `84b743e9b05a053b247fbb500574874f6f5e02391817417d82782c3be06795ab`. The command line, Python and Node.js code above gave that signature, and the integration's tests check that it accepts it.
 
 ## Examples
 

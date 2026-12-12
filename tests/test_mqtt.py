@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 from pathlib import Path
 import sys
 from typing import Any
@@ -447,13 +448,19 @@ async def test_a_refused_command_says_why(hass: HomeAssistant, fake_powerwall, m
     assert result["ok"] is False and result["error"] == "settings_need_control"
 
 
-async def test_command_secret(hass: HomeAssistant, fake_powerwall, mqtt_mock) -> None:
+async def test_command_secret(hass: HomeAssistant, fake_powerwall, mqtt_mock, caplog) -> None:
     """With a secret, a command runs only signed with it, recently, once."""
     await _setup(hass, {**COMMANDS, "mqtt_secret": SECRET})
     backup = {"mode": "backup"}
     # The plain token of earlier versions isn't enough any more.
-    result = await _command(hass, mqtt_mock, "set_mode", {**backup, "token": SECRET, "id": "t1"})
-    assert result["error"] == "signature_required" and result["message"] is None and result["id"] == "t1"
+    with caplog.at_level(logging.WARNING):
+        result = await _command(hass, mqtt_mock, "set_mode", {**backup, "token": SECRET, "id": "t1"})
+        assert result["error"] == "signature_required" and result["message"] is None and result["id"] == "t1"
+        assert (await _command(hass, mqtt_mock, "set_mode", {**backup, "token": SECRET}))["error"] == (
+            "signature_required")
+    # Said once, as a warning: automations sending it would just stop working.
+    assert caplog.text.count('as "token"; commands are now signed') == 1
+    assert SECRET not in caplog.text
     assert (await _command(hass, mqtt_mock, "set_mode", backup))["error"] == "signature_required"
     # Another secret, or a signature for another command, doesn't work.
     result = await _command(hass, mqtt_mock, "set_mode", _sign("set_mode", backup, secret="wrong"))
@@ -463,6 +470,10 @@ async def test_command_secret(hass: HomeAssistant, fake_powerwall, mqtt_mock) ->
     for broken in ({"ts": "now"}, {"ts": True}, {"ts": 1.5}, {"body": backup}, {"sig": 7}):
         command = {**_sign("set_mode", backup), **broken}
         assert (await _command(hass, mqtt_mock, "set_mode", command))["error"] == "unauthorized", broken
+    # Signed, but no time (one too large for a float among them).
+    for ts in (-1, 10**400):
+        result = await _command(hass, mqtt_mock, "set_mode", _sign("set_mode", backup, ts=ts))
+        assert result["error"] == "unauthorized", ts
     assert ("mode", "backup") not in _local(fake_powerwall).writes
     # Signed: runs, with its id, and the signature can't be used again.
     command = _sign("set_mode", backup, request_id="a1")
