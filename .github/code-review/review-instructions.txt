@@ -1,0 +1,105 @@
+What the code review checks in ha-powerwall-tedapi-fork. `.github/workflows/claude-code-review.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. The workflow adds the checks every review makes (security, secrets and workflows) and the review method; this file says what is particular to this repository.
+
+# The repository
+
+A Home Assistant custom integration, `tesla_tedapi`, installed through HACS, that reads and controls a Tesla
+Powerwall over the gateway's undocumented TEDAPI, signed with an RSA key registered with the Powerwall, with Tesla's
+cloud (Owner API, Tesla Fleet or Teslemetry) as a backup. It can dispatch the battery, open the grid contactor (go
+off-grid), start a max backup and change the site limits. A mistake can drain the battery and leave the house without
+power, export against the network operator's rules, or push more power through the wiring than it can carry.
+
+`custom_components/tesla_tedapi/` holds the gateway connection (`client.py`, `gateway.py`), the coordinator, the cloud
+backup (`cloud.py`, `tesla_cloud.py`, `fleet.py`), the control paths (`dispatch.py`, `off_grid.py`, `tariff.py`,
+`mqtt_bridge.py`), the config flow and the entity platforms. `tests/` is pytest with
+`pytest-homeassistant-custom-component` and a fake gateway and cloud in `tests/conftest.py`. `blueprints/` and
+`examples/` call the integration's actions. The repository is public: anything committed is world-readable.
+
+This is a fork of `cnapagoda/ha-powerwall-tedapi`. It carries safety fixes on top of upstream (`CHANGELOG.md`, 2.10.1)
+and merges upstream releases in. Pull requests go into `main`: CONTRIBUTING.md's rules on feature branches and commit
+footers are upstream's process and are not findings here.
+
+# Read first
+
+`README.md`, `docs/safety.md`, `CONTRIBUTING.md` and `SECURITY.md`; `docs/mqtt.md` for a change to `mqtt_bridge.py`.
+
+# Checklist
+
+**Guards on everything that writes to the Powerwall.** CONTRIBUTING.md: "A change that writes to the Powerwall needs
+a clear reason, a guard (confirm flag, battery level limit, time limit) and a test." Removing, loosening or bypassing
+any guard below is a finding, and so is a new write path (entity, action, MQTT command, blueprint) without them:
+
+- Dispatch (`dispatch.py`): commands sent in steps of `DISPATCH_CHUNK_SECONDS`, so the Powerwall returns to normal by
+  itself when Home Assistant dies; `DISPATCH_MAX_WATTS` and the Largest dispatch power option
+  (`CONF_DISPATCH_MAX_WATTS`); a discharge stopping at the backup reserve (`CONF_DISPATCH_FLOOR_RESERVE`) and refused
+  while the reserve hasn't been read; a battery level older than `CONF_DISPATCH_STALE_MINUTES` refusing a new
+  dispatch and ending a running one (`battery_level_unknown`).
+- Off-grid (`off_grid.py`): `confirm: true`; refused unless the Powerwall is on the grid and above the reconnect
+  level, and while the reserve is unknown without `min_soc`; the run saved to its store before the command is sent,
+  so the reconnect survives a restart; a reconnect when the battery level hasn't been read for
+  `OFF_GRID_STALE_SECONDS` (`no_reading`); a reconnect and a failure when the gateway refuses the command or doesn't
+  report the switch; a failed reconnect retried.
+- Entities: the Go off-grid button, the site limit numbers and the curtailment switch stay disabled by default
+  (`entity_registry_enabled_default`). The Go off-grid button keeps `OFF_GRID_BUTTON_MINUTES` and
+  `OFF_GRID_BUTTON_MIN_SOC`. Buttons and numbers go through the same code, and the same limits, as the actions.
+- MQTT commands (`mqtt_bridge.py`): off by default. With a command secret, a command is refused when it is unsigned
+  (`signature_required`), when the HMAC-SHA256 over the topic, `ts` and body doesn't match (`hmac.compare_digest`),
+  when `ts` is more than `COMMAND_MAX_AGE_SECONDS` away or from before the bridge started, when `ts` is outside
+  `0 <= ts < MAX_TS`, or when its signature was already used (`MAX_SEEN_SIGNATURES`). Battery commands need a secret.
+  Payloads are capped at `MAX_COMMAND_BYTES`.
+- The gateway address: DHCP discovery (`async_step_dhcp`) moves an entry to a new address only when the certificate
+  there matches the pinned `CONF_GATEWAY_CERT`, so the gateway password never goes to a device that can't show it is
+  this gateway.
+- Tariff writes (`tariff.py`): the read-back compares what the schedule means (`same_tariff`, `tariff_key`).
+
+**Merges from upstream.** A pull request that merges a `cnapagoda/ha-powerwall-tedapi` release brings in code that
+was not written for this fork. Check every conflict resolution, and check that each guard above, and its test, is
+still there afterwards. A write path that upstream added gets the same guards, or the review says which it lacks.
+
+**Async and the event loop.** No blocking I/O on the event loop: no `requests`, `time.sleep`, raw sockets or file
+access outside `hass.async_add_executor_job`. HTTP goes through `async_get_clientsession`. Timers, listeners, the MQTT
+subscription and running dispatch and off-grid tasks are cleaned up in `async_unload_entry`, and a running dispatch
+hands the battery back when the entry unloads and when Home Assistant stops (`EVENT_HOMEASSISTANT_STOP`).
+
+**Home Assistant rules.** Setup raises `ConfigEntryNotReady` while the gateway can't be reached, and rejected
+credentials raise `ConfigEntryAuthFailed`. Entity unique ids (`{din}_{key}`) never change, or users lose entities,
+history and automations. Actions fail with `HomeAssistantError` or `ServiceValidationError`, never silently.
+`services.yaml`, the action schemas and `docs/actions.md` agree.
+
+**Untrusted replies.** Whatever the gateway, Tesla's cloud, Teslemetry or a DHCP packet sends is untrusted. No value
+from it becomes a URL, file path, format string or code. A missing or malformed battery level or backup reserve is
+unknown, never 0 or a default, because the guards above refuse on unknown.
+
+**Config flow and translations.** Every step, error, abort, entity, action, issue and exception message has a string
+in `strings.json`; `translations/en.json` stays identical to it, and the other seven languages (de, es, fr, it, nl, pl,
+pt-BR) have the same keys and the same placeholders.
+
+**Manifest and requirements.** `manifest.json` stays valid for hassfest, and its `version` matches the newest heading
+in `CHANGELOG.md`: `release.yml` refuses a release whose tag differs from it. `aiopytedapi` has the same range in
+`manifest.json` and `requirements_test.txt`.
+
+**Secrets, logs and diagnostics.** The gateway password, the RSA private key, the Tesla tokens, the MQTT command
+secret and the account email never reach a log line at any level, an exception message, a form error, an event, an
+MQTT payload or an entity's state or attributes. Users paste logs and diagnostics into public issues. Warning and error
+text from libraries and Tesla goes through `scrub()` in `privacy.py`; a new library that logs is added to `_LIBRARIES`
+there. A new config entry field that holds a secret or an identifier is added to `TO_REDACT` in `diagnostics.py`. Key
+and token files are written owner-only under `config/tesla_tedapi/`, and a key file is never written over.
+
+**Tests.** New or changed behaviour has a test in `tests/`, driven through the real harness (`hass`,
+`MockConfigEntry`, the fake gateway and cloud in `conftest.py`) rather than by mocking Home Assistant, including the
+refusal and error paths of anything that writes to the Powerwall. Coverage stays at or above `fail_under` in
+`pyproject.toml` (99), and `ruff check .` stays clean. A missing test is a finding: say what should be tested.
+
+**Docs and changelog.** A user-visible change has a `CHANGELOG.md` line and is described on the matching page under
+`docs/` (actions, entities, events, options, troubleshooting). A change to a guard updates `docs/safety.md`. Links in
+the README, the manifest, the issue templates and the docs point at this fork, except the wiki link and the
+blueprint import links, which stay on upstream.
+
+# Extra tags
+
+**Safety** (a guard on a write to the Powerwall removed, loosened or missing), **Home Assistant**.
+
+# What the review can't check
+
+The `Tests` workflow runs ruff and pytest with coverage on Python 3.13, and `Validate` runs hassfest and HACS
+validation. What needs a real Powerwall, its firmware, Tesla's cloud, an MQTT broker or a running Home Assistant
+can't be checked here, and neither can what a command does to the battery, the grid contactor or the grid connection.
