@@ -33,7 +33,7 @@ any guard below is a finding, and so is a new write path (entity, action, MQTT c
   (`CONF_DISPATCH_MAX_WATTS`); a discharge stopping at the backup reserve (`CONF_DISPATCH_FLOOR_RESERVE`) and refused
   while the reserve hasn't been read; a battery level older than `CONF_DISPATCH_STALE_MINUTES` refusing a new
   dispatch and ending a running one (`battery_level_unknown`).
-- Off-grid (`off_grid.py`): `confirm: true`; refused unless the Powerwall is on the grid and above the reconnect
+- Off-grid (`off_grid.py`): `confirm: true` on the action; refused unless the Powerwall is on the grid and above the reconnect
   level, and while the reserve is unknown without `min_soc`; the run saved to its store before the command is sent,
   so the reconnect survives a restart; a reconnect when the battery level hasn't been read for
   `OFF_GRID_STALE_SECONDS` (`no_reading`); a reconnect and a failure when the gateway refuses the command or doesn't
