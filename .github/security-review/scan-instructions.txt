@@ -1,0 +1,71 @@
+What the security review looks for in ha-powerwall-tedapi-fork, and what it leaves out. `.github/workflows/security.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. How to audit comes from Cloudflare's security-audit skill; this file says what is particular to this repository.
+
+# The repository
+
+A Home Assistant custom integration for the Tesla Powerwall, `tesla_tedapi`, installed through HACS. It is Python that runs inside the user's Home Assistant, with Home Assistant's rights, and it controls real electrical equipment through interfaces Tesla doesn't document. It can charge and discharge the battery, open the grid contactor so the house runs on the battery alone, start a max backup and change the site's import and export limits. A wrong command can leave the house without power, export against the network operator's rules, or push more power through the installation than it can carry. This repository is a public fork of `cnapagoda/ha-powerwall-tedapi` that carries safety fixes and merges upstream releases in.
+
+- `custom_components/tesla_tedapi/client.py` and `gateway.py`: the connection to the gateway on the home network (its LAN address, or 192.168.91.1 on the Powerwall's own Wi-Fi) through `aiopytedapi`. Commands are signed with an RSA key registered with the Powerwall, and the gateway also takes the password from its QR sticker. The gateway's certificate is self-signed, so TLS is not verified (`_context()` in `gateway.py`); instead the coordinator checks the gateway's DIN on every reading and records the certificate's SHA-256 in the entry (`gateway_cert`).
+- `config_flow.py`: setup, reconfigure and options. It takes the gateway password, generates or accepts an uploaded RSA key (`file_upload`), signs in to Tesla, and follows a DHCP discovery (`async_step_dhcp`, hostnames in `manifest.json`) to a new address only when the device there presents the pinned certificate.
+- `cloud.py`, `tesla_cloud.py`, `fleet.py`, `application_credentials.py`: the cloud backup. The Owner API with a Tesla account sign-in whose tokens are kept in `.pypowerwall.auth`; Tesla Fleet through Home Assistant's application credentials; Teslemetry with its token. Hosts are fixed in `fleet.py` and in `aiopytedapi`, except Teslemetry's regional server, which its metadata reply names and `TESLEMETRY_REGION` checks.
+- `dispatch.py`, `off_grid.py`, `tariff.py`, `button.py`, `number.py`, `switch.py`, `__init__.py` (the actions, `services.yaml`): everything that writes to the Powerwall, and the guards on it, described in `docs/safety.md`.
+- `mqtt_bridge.py`: optional. Publishes readings to Home Assistant's MQTT broker and, with commands on, runs commands received on `<base>/cmd/<action>` through the same code as the actions. With a command secret, commands must carry an HMAC-SHA256 signature over the topic, `ts` and body, are refused outside a 60-second window or when replayed, and battery commands need the secret.
+- `privacy.py` (`scrub()`, masking identifiers in log text and in `aiopytedapi`'s own log messages) and `diagnostics.py` (`TO_REDACT` and the value redaction).
+- `blueprints/` and `examples/`: automations and dashboards users import, which call the actions.
+- `.github/workflows/` (`tests.yml`, `validate.yml`, `release.yml`, `claude-code-review.yml`, `security.yml`) and `tests/`: pytest with `pytest-homeassistant-custom-component` and a fake gateway and cloud.
+
+Read first: `docs/safety.md`, `SECURITY.md`, `docs/mqtt.md`, then `dispatch.py`, `off_grid.py` and `mqtt_bridge.py`.
+
+# Who can attack
+
+- A device on the home network. It can answer at the gateway's address, send a DHCP packet with a gateway's hostname, or sit between Home Assistant and the gateway. It receives what the integration sends there (the gateway password, signed commands), and its replies become the readings the guards rely on: battery level, backup reserve, grid status.
+- Anyone who can publish to the MQTT broker Home Assistant uses, on `<base>/cmd/#`, and anyone who can read the topics.
+- Whoever controls a reply from Tesla's cloud or Teslemetry, or the network path to them.
+- Anyone who reads Home Assistant's log or a diagnostics download, both of which users paste into public GitHub issues, or the entity states, attributes and events, and shouldn't see a secret or the identifiers `privacy.py` and `diagnostics.py` hide.
+- A Home Assistant user who is not an admin. They can press the buttons, change the numbers and switches, and call the actions, but can't open config flows or read the config entry.
+- A pull request, a merge from upstream, or a pinned GitHub Action that changes what CI runs or what it can reach.
+
+The Home Assistant admin, and whoever controls the Home Assistant host, are trusted.
+
+# What to look for
+
+**Guards on writes to the Powerwall.** A change that lets a command reach the Powerwall past a guard `docs/safety.md` describes: the 120-second command steps (`DISPATCH_CHUNK_SECONDS`), the dispatch power cap, the discharge floor at the backup reserve and its refusal while the reserve is unknown, the refusal on a stale battery level, `confirm: true` on the `go_off_grid` and `set_site_limit` actions, the off-grid run saved before the command, the reconnect on `no_reading`, the reconnect after a refused or unreported switch, and the defaults that keep the Go off-grid button, the site limit numbers and the curtailment switch disabled. So is a new write path (action, entity, MQTT command, blueprint) without them, and a missing or malformed reading treated as a number (0, the last value, a default) where the guard would otherwise refuse. In a merge from upstream, look at every guard the merge touched.
+
+**MQTT commands.** A command accepted without a valid signature while a secret is set, a signature compared without `hmac.compare_digest`, a signed field left out of what is signed, a window or replay check weakened, a battery command accepted without a secret, the payload cap removed, a command that reaches code other than the actions' own with their limits, or a new command that goes off-grid or changes a site limit (MQTT has neither today).
+
+**The gateway connection.** The gateway password, a signed command or the key sent to an address that hasn't shown it is this gateway: DHCP following a new address without the pinned certificate matching, the pin overwritten from a device whose DIN didn't match, or a new way to change the entry's host without either check.
+
+**Credentials and keys.** The gateway password, the RSA private key, the Tesla access and refresh tokens, the Teslemetry token, the MQTT command secret or the account email in the log at any level, in an exception message that reaches the log or a form, in an event, an MQTT payload, an entity's state or attributes, a diagnostics download, or a committed file. Log text from a library or from Tesla that doesn't go through `scrub()`. A new secret in the config entry that isn't in `TO_REDACT`. A token sent anywhere but Tesla's or Teslemetry's own hosts over verified TLS, or a request URL or host built from data in a reply without a check like `TESLEMETRY_REGION`. Key and token files written outside `config/tesla_tedapi/`, without owner-only permissions, over an existing key file, or to a path built from user or reply input without a check that it stays in that folder. An uploaded key file read as anything but a PEM private key.
+
+**Replies from the gateway and the cloud.** A value from a reply used as a URL, a file path, a format string or code, or one that can make the coordinator act on another site, another gateway or another entry.
+
+**Supply chain and CI.** A new requirement in `manifest.json` or `requirements_test.txt`, or `aiopytedapi`'s range widened past a release that hasn't been looked at. A new GitHub Action not pinned to a full commit SHA. `pull_request_target` or `workflow_run` running pull-request code with secrets or write permissions. Text an outsider controls (a pull request's title, body, branch name or comments, a release name) expanded with `${{ }}` inside a `run:` script. A secret passed to a step that doesn't need it, or a job whose permissions grew. `release.yml` builds the zip HACS installs: a change to what goes into it, or to the tag check, is in scope.
+
+# Leave out
+
+Nothing in this repository is left out.
+
+# What not to report
+
+1. TLS verification turned off for the gateway in `gateway.py`: its certificate is self-signed and can't be verified. The DIN check and the pinned `gateway_cert` are what stand in for it. Report a change that weakens those instead.
+2. The fixed address 192.168.91.1, the DHCP hostnames in `manifest.json`, and the Tesla, Fleet and Teslemetry URLs in the code: they are public.
+3. How Home Assistant itself works: config entry data and `Store` files kept unencrypted in `.storage`, a Home Assistant admin seeing them, secrets included in Home Assistant backups (`SECURITY.md` says so), and non-admin users pressing buttons and calling actions, which every user can do; the guards apply to them the same. Report a change that lets them skip a guard.
+4. How the Powerwall, its firmware and Tesla's cloud behave (a dispatch ignoring the export setting, the cloud capping the reserve at 80 %), where this repository doesn't change it.
+5. The Go off-grid button and the site limit numbers acting without the `confirm` their actions ask for. They are disabled by default, and enabling one is the confirmation (`docs/safety.md`). Report a change that enables one by default or loosens its limits.
+6. Anyone who can publish to the MQTT broker sending commands while commands are on and no secret is set: `docs/safety.md` and `docs/mqtt.md` tell users to set one and to restrict `<base>/cmd/#`, and battery commands need it regardless.
+7. Denial of service, unless one reply, MQTT message or DHCP packet can stop the integration for good, block Home Assistant's event loop, or keep a dispatch or off-grid run going past its limits.
+8. A missing hardening measure or best practice with no concrete attack behind it.
+9. Race conditions and timing attacks that are theoretical. Report one only with a concrete way to win it and something worth winning, such as a command that slips past a guard.
+10. Code that only tests run. A real credential committed in a test still counts.
+11. Attacks that need control of the Home Assistant host, its configuration folder or environment, the user's own admin account, or the registered RSA key itself.
+12. The existing workflows' actions pinned to a tag rather than a commit, unless the pull request adds or changes that line. An action that is pinned to a commit but not to the newest release.
+13. Style, naming, missing tests, docs that have fallen behind, and anything else that is not security, privacy or a safety guard on the Powerwall.
+
+# Severity examples
+
+- **High:** a command reaching the Powerwall past a guard so that the battery can be drained below the reserve or to empty while off-grid, a dispatch can run longer or harder than its limits, or the grid contactor can be opened by an action without `confirm`, by MQTT, or by an entity enabled by default, or stay open with no reconnect; an MQTT command accepted without a valid signature while a secret is set, or a battery command without one; the gateway password or the RSA key sent to a device that hasn't shown it is this gateway; a password, private key, token or the MQTT secret in the log at any level, an entity, an event, an MQTT payload, a diagnostics download or the repository; a token sent to a host other than Tesla's or Teslemetry's, or over unverified TLS; CI secrets or write access reaching code from a pull request.
+- **Medium:** real impact that needs particular conditions: a guard that fails open only when a reading is missing or stale; a replayed MQTT command accepted within its window; a key or token file written with permissions others can read; the account email, site ID, DIN or serials in the log or diagnostics.
+- **Low:** defence in depth. Mention it only when it is concrete and the fix is small.
+
+# Confidence
+
+Report a finding only when you have read the code on the whole path from where the untrusted value enters to where it does harm, and looked for the check that would stop it and didn't find one. Missing a theoretical problem is better than burying a real one under guesses.

@@ -1,0 +1,54 @@
+name: Security Review
+
+# Claude's security and privacy review of a pull request, by claude[bot]. The review itself is one shared
+# workflow, called below: Trifecta-Technology-Services/github-actions/.github/workflows/security-review.yml.
+# Three things are this repository's own, and they are all that is here:
+#
+# - the triggers and the concurrency group, below;
+# - the calling job's permissions, below, which cap what the called workflow may ask for;
+# - .github/security-review/scan-instructions.txt, which says what this repository is, who can attack it, what to
+#   look for and what to leave out.
+#
+# Everything else - the audit, its permission rules and the gate that turns a skipped audit red - is in the shared
+# workflow; the README there explains it and the traps in it.
+#
+# Needs: the Claude GitHub App installed on this repository, and the CLAUDE_CODE_OAUTH_TOKEN secret.
+#
+# Pinned to @main, the shared repository's default branch, on purpose: claude-code-action is refused when the
+# workflow driving it differs from the copy on its own default branch, so a tag or commit that lags main is
+# untested and may be refused. Changing the review is a pull request on Trifecta-Technology-Services/github-actions,
+# not here.
+
+on:
+  pull_request:
+    # Deliberately without edited. It would catch a change of base branch, which moves the merge base and the
+    # rules while leaving the head commit alone, but it also fires on every title and description edit, and a run
+    # whose job is skipped still publishes its check as "skipped", which GitHub counts as a pass. Editing the
+    # description of a pull request whose review is red would clear the check, with no later event to re-run the
+    # audit. Retargeting therefore leaves the earlier review standing until the next push.
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  # A newer push replaces a review still running. The next run starts from the last review that finished. It has
+  # to be here: a called workflow's own concurrency would not cancel the run this one belongs to.
+  group: security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  security-review:
+    # A called job's check is named "<this job's name> / <the called job's name>", so the check is
+    # "Security Review / Audit". That is the context to require in branch protection.
+    name: Security Review
+    # What the called workflow's job asks for. A called workflow cannot exceed its caller's permissions, and one
+    # that asks for more than the caller grants ends in a startup failure: no jobs, no check runs and no log.
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read # To see when the other checks on this commit have finished, and to fetch the last audit's files
+      id-token: write
+    uses: Trifecta-Technology-Services/github-actions/.github/workflows/security-review.yml@main
+    # Named rather than inherited: `secrets: inherit` only reaches a workflow in the same organization or
+    # enterprise, and the shared repositories are not all in one.
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
