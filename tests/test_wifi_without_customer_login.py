@@ -34,7 +34,7 @@ async def test_wifi_password_connection_without_the_customer_login(
     fake_gateway.customer, fake_gateway.wifi = "SomethingElse", PWD
     result = await _gateway_step(hass)
     assert result["type"] is FlowResultType.MENU and result["step_id"] == "wifi_only"
-    assert result["menu_options"] == ["wifi", "gateway"]
+    assert result["menu_options"] == ["wifi", "no_login", "gateway"]
     assert fake_gateway.wifi_checks == [WIFI]
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "wifi"})
     assert result["step_id"] == "wifi"

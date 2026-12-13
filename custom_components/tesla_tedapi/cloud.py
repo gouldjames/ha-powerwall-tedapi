@@ -10,16 +10,23 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
+import os
 import time
 from typing import Any
 
+from aiopytedapi import cloud as tesla
+from homeassistant.core import HomeAssistant
+
+from .client import wait_for
 from .const import (
     APP_HIDDEN_PCT,
+    AUTH_FILE,
     BACKEND_FLEET,
     BACKEND_OWNER,
     CLOUD_AUTH_FAILURES,
     OWNER_RENEW_RETRY_SECONDS,
     OWNER_RENEW_SECONDS,
+    SITE_FILE,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,7 +51,7 @@ def reachable(url: str) -> bool:
 
 @dataclass(eq=False)
 class CloudBackend:
-    """One cloud backup. factory builds a pypowerwall-like client (executor);
+    """One cloud backup. factory builds its settings client (executor);
     writable() is false when it can read but not change settings."""
 
     name: str
@@ -128,7 +135,10 @@ class CloudBackend:
 
     def drop(self) -> None:
         """Make a new client next time (e.g. log in again)."""
+        close = getattr(self.client, "close", None)
         self.client = None
+        if close is not None:
+            close()
 
 
 def site_extras(info: dict[str, Any], user_settings: dict[str, Any], components: dict[str, Any],
@@ -187,8 +197,7 @@ LIVE_READINGS = {
     "battery_level": "percentage_charged",
 }
 # The battery's energy in the live status (Wh), on the gateway's own scale:
-# pypowerwall's cloud and Fleet API modes read these as its nominal energy
-# remaining and full pack energy. Ours (kWh) -> Tesla's.
+# the nominal energy remaining and the full pack energy. Ours (kWh) -> Tesla's.
 LIVE_ENERGY = {"battery_remaining_kwh": "energy_left", "battery_full_kwh": "total_pack_energy"}
 
 
@@ -262,79 +271,150 @@ def live_readings(live: dict[str, Any]) -> dict[str, float]:
     return readings
 
 
-class OwnerSettings:
-    """The pypowerwall Owner API client, with the export rule read from the
-    site's own setting. pypowerwall reports "never" whenever the site has
-    non_export_configured, which stays true on sites that do export with
-    "battery_ok"; the gateway and Tesla Fleet report the rule itself."""
+# How long a call from a worker thread waits for the Owner API: longer than
+# the requests' own timeouts, with one token refresh and one retry.
+RUN_TIMEOUT = 60
 
-    def __init__(self, pw: Any) -> None:
-        self._pw = pw
+
+class OwnerBackup:
+    """Settings client over the Owner API (aiopytedapi's site client), with
+    the token cache pypowerwall's cloud mode used. Called from executor
+    threads; the requests run on the event loop."""
+
+    mode = "cloud"
+
+    def __init__(self, hass: HomeAssistant, authpath: str, email: str, site_id: int | None = None) -> None:
+        self._hass = hass
+        self._authpath = authpath
+        self._email = email
+        self._site_id = site_id
+        self._http: Any = None
+        self._site: Any = None
         self._renew_after = 0.0
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._pw, name)
+    def _run(self, coro: Any) -> Any:
+        try:
+            return wait_for(self._hass, coro, RUN_TIMEOUT)
+        except TimeoutError as err:
+            raise tesla.CloudConnectionError("the Owner API did not answer in time") from err
+
+    def connect(self) -> OwnerBackup:
+        """Sign in with the saved token and find the site. Raises when there
+        is no token, or Tesla refuses it or doesn't list the site."""
+        path = os.path.join(self._authpath, AUTH_FILE)
+        email, token, url = tesla.load_token(path, self._email)
+
+        async def save(new: Any) -> None:
+            try:
+                await tesla.save_token_async(path, email, new, url=url)
+            except OSError as err:
+                _LOGGER.warning("The renewed Owner API token could not be saved (%s): the sign-in is lost "
+                                "at the next restart", type(err).__name__)
+
+        self._http = self._run(tesla.open_client())
+        api = tesla.OwnerApi(self._http, token, sso_base_url=url, on_token_update=save)
+        # This entry's site; the shared .pypowerwall.site file is only a
+        # fallback for entries made before 2.2.
+        site_id = self._site_id or tesla.read_site_file(os.path.join(self._authpath, SITE_FILE))
+        self._site = tesla.EnergySiteClient(api, site_id=site_id)
+        try:
+            self._run(self._site.connect())
+        except Exception:
+            self.close()
+            raise
+        return self
+
+    def close(self) -> None:
+        """Close the connection to Tesla (from any thread, without waiting)."""
+        http, self._http = self._http, None
+        if http is not None:
+            self._hass.loop.call_soon_threadsafe(lambda: self._hass.async_create_task(http.aclose()))
 
     def renew_token(self) -> bool:
         """Refresh the access token when it expires within OWNER_RENEW_SECONDS,
         so no call gets HTTP 401 for it first. True if it was refreshed; a
-        failure is only logged, as pypowerwall still refreshes on 401."""
-        tesla = getattr(self._pw.client, "tesla", None)
-        token = getattr(tesla, "token", None) or {}
-        expires = token.get("expires_at")
-        if (not token.get("refresh_token") or not isinstance(expires, (int, float))
-                or expires - time.time() > OWNER_RENEW_SECONDS or time.monotonic() < self._renew_after):
+        failure is only logged, as a call that gets HTTP 401 still refreshes."""
+        if time.monotonic() < self._renew_after:
             return False
         try:
-            tesla.refresh_token(tesla.auto_refresh_url, refresh_token=token["refresh_token"],
-                                **tesla.auto_refresh_kwargs)
+            renewed = bool(self._run(self._site.api.refresh_if_expiring(OWNER_RENEW_SECONDS)))
         except Exception as err:  # noqa: BLE001
             self._renew_after = time.monotonic() + OWNER_RENEW_RETRY_SECONDS
             _LOGGER.debug("Owner API token renewal failed: %s", err)
             return False
-        _LOGGER.debug("Renewed the Owner API token (%d min left)", (expires - time.time()) / 60)
-        return True
+        if renewed:
+            _LOGGER.debug("Renewed the Owner API token")
+        return renewed
+
+    def _site_info(self, fresh: bool = False) -> dict[str, Any]:
+        return self._run(self._site.get_site_info(force=fresh))
+
+    # -- reads (the local client's names) --------------------------------
+
+    def get_mode(self) -> str | None:
+        return self._site_info().get("default_real_mode")
+
+    def get_reserve(self) -> float | None:
+        value = self._site_info().get("backup_reserve_percent")
+        return float(value) if _number(value) else None
+
+    def get_grid_charging(self) -> bool | None:
+        info = self._site_info()
+        if not info:
+            return None
+        return not (info.get("components") or {}).get("disallow_charge_from_grid_with_solar_installed", False)
 
     def get_grid_export(self) -> str | None:
-        config = self._pw.client.get_site_config() or {}
-        components = (config.get("response") or {}).get("components") or {}
+        components = self._site_info().get("components") or {}
         if not components:
             return None
+        # non_export_configured is not used (aiopytedapi's own read reports
+        # "never" for it): it stays true on sites that do
+        # export with "battery_ok"; the gateway and Tesla Fleet report the
+        # rule itself.
         return components.get("customer_preferred_export_rule") or "battery_ok"
 
     def get_extras(self) -> dict[str, Any]:
-        client = self._pw.client
-        info = (client.get_site_config() or {}).get("response") or {}
+        """Storm Watch and other cloud-only values."""
+        info = self._site_info()
         if not info:
             return {}
-        live = (client.get_site_power() or {}).get("response") or {}
-        return site_extras(info, info.get("user_settings") or {}, info.get("components") or {}, live)
+        return site_extras(info, info.get("user_settings") or {}, info.get("components") or {}, self.get_live())
 
     def get_live(self) -> dict[str, Any]:
         """The site's live status (power, battery level, Wall Connectors)."""
-        return (self._pw.client.get_site_power() or {}).get("response") or {}
-
-    def _site_command(self, name: str, **kwargs: Any) -> Any:
-        client = self._pw.client
-        result = client.site.api(name, **kwargs)
-        try:
-            client.pwcachetime["SITE_CONFIG"] = 0  # read the change next time
-        except (AttributeError, TypeError):
-            pass
-        return result
-
-    def set_storm_watch(self, enabled: bool) -> Any:
-        return self._site_command("STORM_MODE_SETTINGS", enabled=bool(enabled))
-
-    def set_off_grid_reserve(self, percent: int) -> Any:
-        return self._site_command("OFF_GRID_VEHICLE_CHARGING_RESERVE",
-                                  off_grid_vehicle_charging_reserve_percent=int(percent))
+        return self._run(self._site.get_live_status())
 
     def get_tariff(self) -> dict[str, Any] | None:
-        """The site's tariff from the Owner API (Tesla's SITE_TARIFF)."""
-        tariff = self._pw.get_tariff(force=True)
+        """The site's tariff from the Owner API (Tesla's SITE_TARIFF), read fresh."""
+        tariff = self._run(self._site.get_tariff(force=True))
         return tariff if isinstance(tariff, dict) and tariff else None
 
-    def set_tariff(self, tou_settings: dict[str, Any]) -> Any:
-        """Write time-of-use settings ({"tariff_content_v2": ...}); None on failure."""
-        return self._pw.set_tariff(tou_settings)
+    # -- writes ----------------------------------------------------------
+
+    def _command(self, coro: Any) -> dict[str, Any]:
+        """A settings write, which raises unless Tesla accepts it."""
+        result = self._run(coro)
+        return result if isinstance(result, dict) and result else {"ok": True}
+
+    def set_mode(self, mode: str) -> dict[str, Any]:
+        return self._command(self._site.set_mode(mode))
+
+    def set_reserve(self, level: int) -> dict[str, Any]:
+        return self._command(self._site.set_reserve(int(level)))
+
+    def set_grid_charging(self, enabled: bool) -> dict[str, Any]:
+        return self._command(self._site.set_grid_charging(bool(enabled)))
+
+    def set_grid_export(self, mode: str) -> dict[str, Any]:
+        return self._command(self._site.set_grid_export(mode))
+
+    def set_storm_watch(self, enabled: bool) -> dict[str, Any]:
+        return self._command(self._site.set_storm_watch(bool(enabled)))
+
+    def set_off_grid_reserve(self, percent: int) -> dict[str, Any]:
+        return self._command(self._site.set_off_grid_reserve(int(percent)))
+
+    def set_tariff(self, tou_settings: dict[str, Any]) -> dict[str, Any]:
+        """Write time-of-use settings ({"tariff_content_v2": ...})."""
+        return self._command(self._site.set_tariff(tou_settings))

@@ -153,8 +153,8 @@ async def test_owner_api_export_rule_ignores_non_export_configured(hass: HomeAss
     fake_powerwall.non_export_configured = True
     entry = await _setup(hass, {**V1R, **ACCOUNT}, None)
     owner = entry.runtime_data.coordinator.backends[0].get_client()
-    owner.set_grid_export("battery_ok")
-    assert owner.get_grid_export() == "battery_ok"  # pypowerwall alone says "never"
+    await hass.async_add_executor_job(owner.set_grid_export, "battery_ok")
+    assert await hass.async_add_executor_job(owner.get_grid_export) == "battery_ok"  # not "never"
 
 
 async def test_failing_sign_in_gets_a_fixable_repair(hass: HomeAssistant, fake_powerwall, fleet) -> None:

@@ -22,7 +22,7 @@ Applies to `dispatch_battery_power`, `freeze_battery`, `charge_to` and `discharg
 Good practice:
 
 - Set **Largest dispatch power** to what your installation can safely carry (below).
-- Give every dispatch a time limit and a battery level limit.
+- Give every dispatch a time limit and a battery level limit. The **Freeze battery** buttons use the action's defaults for up to 24 hours: end them with **Stop battery dispatch**.
 - Consider Tesla's own **Time-Based Control** with the [Tesla tariff](tesla-tariff.md) instead: no dispatch at all.
 
 **Choosing Largest dispatch power.** It goes up to 30,000 W and defaults to 10,000 W, which is what one Powerwall 3 accepts. Only raise it to what your whole installation can safely carry. Check with your installer if you're not sure:
@@ -47,17 +47,22 @@ The integration helps:
 
 - It refuses unless the Powerwall is on the grid and the battery is above the reconnect level (default: the backup reserve; without `min_soc` it also refuses while the reserve hasn't been read). The battery level must be recent (one extra read is tried).
 - While off-grid, if the battery level hasn't been read for 10 minutes (or 3 polling intervals, if longer), the reconnect level can't be checked: it reconnects (`reason: no_reading`) rather than let the house drain the battery unseen.
-- `confirm: true` is required.
+- `confirm: true` is required for the action.
+- The **Go off-grid** button is disabled by default, because one press does it, without a confirmation. It reconnects after 60 minutes, or sooner at 30 % battery (the backup reserve, if higher), and is refused at or below that level.
 - If the gateway refuses the command, or doesn't report the switch within 90 seconds, it sends a reconnect and fails, so the contactor can't open later on. If that reconnect fails too, the request is watched like a run (it reconnects at its end time or reconnect level) until the gateway shows the grid stayed on.
 - The run is saved before the command is sent, so the reconnect still happens after a restart, even one while the contactor moves, and the switch isn't counted as a grid outage. A failed reconnect is retried every minute, with a repair.
 
 ## Max backup
 
-`start_max_backup` charges the battery to full, from the grid if needed, and holds it. It's the same command Storm Watch uses. Grid charging during a max backup may cost money on your tariff.
+`start_max_backup` charges the battery to full, from the grid if needed, and holds it. It's the same command Storm Watch uses. Grid charging during a max backup may cost money on your tariff. The **Start max backup** button starts one of 24 hours with one press; **Cancel max backup** ends it.
 
 ## Postponing a calibration
 
-`delay_battery_calibration` (and the **Postpone** button of the Calibration alert blueprint) can't be undone. The gateway allows only a limited number of postponements, and a call may use one even when no calibration is waiting; not every firmware says how many are left. Use it only while **Battery calibrating** is on.
+`delay_battery_calibration` (also the **Delay battery calibration** button and the **Postpone** button of the Calibration alert blueprint) can't be undone. The gateway allows only a limited number of postponements, and a call may use one even when no calibration is waiting; not every firmware says how many are left. Use it only while **Battery calibrating** is on.
+
+## Site limits
+
+The **Site import limit** and **Site export limit** numbers send a new value at once, without the `confirm` that [`set_site_limit`](actions.md#tesla_tedapiset_site_limit) asks for. They're disabled by default: read the action's caution before you enable them.
 
 ## MQTT commands
 

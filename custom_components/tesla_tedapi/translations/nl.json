@@ -7,7 +7,8 @@
         "description": "Zoek de Powerwall op je netwerk. Ondertekende toegang (v1r) geeft lokale metingen, lokale bediening en batterijsturing (dispatch); deze wizard kan de benodigde sleutel registreren.",
         "menu_options": {
           "gateway": "Gateway-adres invoeren",
-          "scan": "Mijn netwerk doorzoeken (duurt ongeveer 20 seconden)"
+          "scan": "Mijn netwerk doorzoeken (duurt ongeveer 20 seconden)",
+          "cloud_only": "Alleen cloud: geen lokale verbinding (Tesla-aanmelding)"
         }
       },
       "scan": {
@@ -23,13 +24,15 @@
           "host": "Gateway-adres",
           "gw_pwd": "Gateway-wachtwoord",
           "wifi_host": "Wifi-terugvaladres",
-          "customer_password": "Klantwachtwoord (optioneel)"
+          "customer_password": "Klantwachtwoord (optioneel)",
+          "no_customer_login": "Ondertekende verbinding zonder de klantaanmelding"
         },
         "data_description": {
           "host": "Het adres van de gateway op je thuisnetwerk, bijvoorbeeld `192.168.1.50`. Je router toont het als `teslapw_…`.",
           "gw_pwd": "Het volledige wachtwoord op de QR-sticker onder de kap van de Powerwall, in hoofdletters. Bij een Powerwall 3 is dat de sticker in de Powerwall 3 zelf (achter het voorglas, linksonder), ook met een Backup Gateway 2, waarvan het eigen wachtwoord niet werkt. Kun je er niet bij, dan kan je installateur of Tesla-support het je geven. Vul bij een Backup Gateway 1 in plaats daarvan het Legacy-wachtwoord in dat in de Tesla One-app is ingesteld.",
           "wifi_host": "Optioneel. Vul het adres van de wifi-hotspot van de Powerwall in (meestal `192.168.91.1`) alleen als Home Assistant ook met de eigen `TeslaPW_…`-wifi van de Powerwall verbonden is; laat het anders leeg. Het wordt via dezelfde ondertekende verbinding gebruikt als het thuisnetwerkadres niet meer antwoordt, en om volg-Powerwall 3's te lezen, die de ondertekende verbinding niet via het thuisnetwerk bereikt.",
-          "customer_password": "Alleen als het klant-inlogwachtwoord van de gateway is gewijzigd en niet meer overeenkomt met de sticker (bijvoorbeeld door een installateur, of op de webpagina van oudere firmware). Wordt zo gebruikt voor die aanmelding; laat leeg om het af te leiden van het gateway-wachtwoord."
+          "customer_password": "Alleen als het klant-inlogwachtwoord van de gateway is gewijzigd en niet meer overeenkomt met de sticker (bijvoorbeeld door een installateur, of op de webpagina van oudere firmware). Wordt zo gebruikt voor die aanmelding; laat leeg om het af te leiden van het gateway-wachtwoord.",
+          "no_customer_login": "Voor een gateway die hier zijn wachtwoord weigert terwijl je het klantwachtwoord niet hebt (sommige gateways accepteren het standaardwachtwoord niet meer). De ondertekende verbinding gebruikt dan alleen de sleutel en meldt zich nooit aan; het veld klantwachtwoord wordt genegeerd. Zonder de aanmelding geeft de gateway zijn energietellers niet: de sensoren voor totale en dagelijkse energie, de netmetercontrole, de energie voor eigen gebruik en het batterijrendement worden niet aangemaakt."
         }
       },
       "access": {
@@ -55,9 +58,10 @@
       },
       "wifi_only": {
         "title": "Doorgaan zonder het klantwachtwoord",
-        "description": "De gateway weigerde de klantaanmelding, dus het klantwachtwoord is waarschijnlijk gewijzigd (bijvoorbeeld door een installateur). Het eigen wifi-netwerk van de Powerwall accepteerde het gatewaywachtwoord, dat geen klantaanmelding nodig heeft, dus de installatie kan doorgaan met de verbinding **alleen wifi-wachtwoord**. Die kan alles lezen, maar geen instellingen wijzigen of de batterij aansturen; koppel een Tesla-account om instellingen via de cloud te wijzigen. Home Assistant moet op de wifi `TeslaPW_…` van de Powerwall blijven.\n\nVoor een ondertekende verbinding (lokale bediening) vul je in plaats daarvan het **klantwachtwoord** in.",
+        "description": "De gateway weigerde de klantaanmelding, dus het klantwachtwoord is waarschijnlijk gewijzigd (bijvoorbeeld door een installateur). Het eigen wifi-netwerk van de Powerwall accepteerde het gatewaywachtwoord, dat geen klantaanmelding nodig heeft, dus de installatie kan doorgaan met de verbinding **alleen wifi-wachtwoord**. Die kan alles lezen, maar geen instellingen wijzigen of de batterij aansturen; koppel een Tesla-account om instellingen via de cloud te wijzigen. Home Assistant moet op de wifi `TeslaPW_…` van de Powerwall blijven.\n\nVoor een ondertekende verbinding (lokale bediening) vul je in plaats daarvan het **klantwachtwoord** in. Of kies de ondertekende verbinding zonder de klantaanmelding.",
         "menu_options": {
           "wifi": "Doorgaan met de verbinding met alleen wifi-wachtwoord",
+          "no_login": "Een ondertekende verbinding zonder de klantaanmelding gebruiken",
           "gateway": "Klantwachtwoord invullen"
         }
       },
@@ -157,14 +161,18 @@
           "gw_pwd": "Gateway-wachtwoord",
           "rsa_key_path": "Bestand met private RSA-sleutel",
           "wifi_host": "Wifi-terugvaladres (alleen ondertekend)",
-          "customer_password": "Klantwachtwoord (optioneel)"
+          "customer_password": "Klantwachtwoord (optioneel)",
+          "cloud_only": "Alleen de cloud van Tesla gebruiken",
+          "no_customer_login": "Ondertekende verbinding zonder de klantaanmelding"
         },
         "data_description": {
           "host": "Het adres van de gateway op je thuisnetwerk, bijvoorbeeld `192.168.1.50`. Je router toont het als `teslapw_…`.",
           "gw_pwd": "Het volledige wachtwoord op de QR-sticker onder de kap van de Powerwall, in hoofdletters. Bij een Powerwall 3 is dat de sticker in de Powerwall 3 zelf (achter het voorglas, linksonder), ook met een Backup Gateway 2, waarvan het eigen wachtwoord niet werkt. Kun je er niet bij, dan kan je installateur of Tesla-support het je geven. Vul bij een Backup Gateway 1 in plaats daarvan het Legacy-wachtwoord in dat in de Tesla One-app is ingesteld.",
           "rsa_key_path": "Volledig pad naar het bestand met de private sleutel op de Home Assistant-host, bijvoorbeeld `/config/tesla_tedapi/tedapi_rsa_private.pem`. Laat leeg om de verbinding met wifi-wachtwoord te gebruiken (alleen lezen).",
           "wifi_host": "Het adres van de wifi-hotspot van de Powerwall (meestal `192.168.91.1`), gebruikt als het thuisnetwerkadres niet meer antwoordt. Laat leeg als Home Assistant de hotspot niet kan bereiken. Ook gebruikt om volg-Powerwall 3's te lezen, die de ondertekende verbinding niet via het thuisnetwerk bereikt.",
-          "customer_password": "Alleen als het klant-inlogwachtwoord van de gateway is gewijzigd en niet meer overeenkomt met de sticker (bijvoorbeeld door een installateur, of op de webpagina van oudere firmware). Wordt zo gebruikt voor die aanmelding; laat leeg om het af te leiden van het gateway-wachtwoord."
+          "customer_password": "Alleen als het klant-inlogwachtwoord van de gateway is gewijzigd en niet meer overeenkomt met de sticker (bijvoorbeeld door een installateur, of op de webpagina van oudere firmware). Wordt zo gebruikt voor die aanmelding; laat leeg om het af te leiden van het gateway-wachtwoord.",
+          "cloud_only": "De lokale verbinding niet meer gebruiken. Metingen en instellingen komen dan via de cloud van Tesla; batterijsturing, maximale back-up, eilandbedrijf, meldingen, energietellers en sensoren per batterij werken niet meer. Adres, wachtwoord en sleutel blijven bewaard: open Opnieuw configureren nog eens en verstuur het formulier om terug te gaan.",
+          "no_customer_login": "Voor een gateway die hier zijn wachtwoord weigert terwijl je het klantwachtwoord niet hebt (sommige gateways accepteren het standaardwachtwoord niet meer). De ondertekende verbinding gebruikt dan alleen de sleutel en meldt zich nooit aan; het veld klantwachtwoord wordt genegeerd. Zonder de aanmelding geeft de gateway zijn energietellers niet: de sensoren voor totale en dagelijkse energie, de netmetercontrole, de energie voor eigen gebruik en het batterijrendement worden niet aangemaakt."
         }
       },
       "new_key": {
@@ -203,6 +211,22 @@
       },
       "pick_implementation": {
         "title": "Kies de Tesla-ontwikkelaarsapp"
+      },
+      "cloud_only": {
+        "title": "Alleen cloud",
+        "description": "Voor een Powerwall die Home Assistant niet via het netwerk kan bereiken. Vermogen, batterijniveau, netstatus, de instellingen, het Tesla-tarief en Wall Connectors komen via de cloud van Tesla. Batterijsturing, maximale back-up, eilandbedrijf, meldingen, energietellers en sensoren per batterij hebben een lokale verbinding nodig; **Opnieuw configureren** kan er later een toevoegen, en de entiteiten blijven. Kies hoe je je aanmeldt.",
+        "menu_options": {
+          "login": "Tesla-account (Owner API)",
+          "fleet_oauth": "Tesla Fleet (je eigen Tesla-ontwikkelaarsapp)",
+          "teslemetry": "Teslemetry (toegangstoken)"
+        }
+      },
+      "din": {
+        "title": "Gateway-ID",
+        "description": "Zonder de klantaanmelding geeft de gateway zijn ID (DIN) niet, en de ondertekende verbinding heeft die nodig. Het is het onderdeelnummer en het serienummer van de gateway, verbonden door twee streepjes, bijvoorbeeld `1707000-11-J--TG123456789012`. De Tesla-app en het label op de gateway (bij een Powerwall 3: de Powerwall zelf) tonen beide.",
+        "data": {
+          "din": "Gateway-ID (DIN)"
+        }
       }
     },
     "progress": {
@@ -213,7 +237,7 @@
       "wifi_password_refused": "De Powerwall antwoordde maar weigerde het wachtwoord. Controleer het op de QR-sticker (hoofdletters). Het wachtwoord alleen werkt alleen via de eigen wifi van de Powerwall (`192.168.91.1`), niet op zijn adres in het thuisnetwerk: gebruik daar een ondertekende verbinding.",
       "invalid_gw_pwd": "De gateway heeft dit wachtwoord geweigerd. Controleer de QR-sticker (letters zijn hoofdletters). Is het klantwachtwoord gewijzigd en kent niemand het, verbind Home Assistant dan met de wifi `TeslaPW_…` van de Powerwall en vul `192.168.91.1` in: daar kan de installatie zonder doorgaan, als verbinding met wifi-wachtwoord.",
       "invalid_customer_pwd": "De gateway heeft dit klantwachtwoord geweigerd. Laat het veld leeg om het wachtwoord van de sticker te gebruiken.",
-      "default_password_refused": "De gateway accepteert zijn standaardwachtwoord niet meer: de firmware wil een eigen klantwachtwoord. Stel er een in via de Tesla One-app (het Legacy-wachtwoord) en vul het in als klantwachtwoord, of bij een Backup Gateway 1 als gatewaywachtwoord.",
+      "default_password_refused": "De gateway accepteert zijn standaardwachtwoord niet meer: de firmware wil een eigen klantwachtwoord. Stel er een in via de Tesla One-app (het Legacy-wachtwoord) en vul het in als klantwachtwoord, of bij een Backup Gateway 1 als gatewaywachtwoord. Lukt dat niet, vink dan 'Ondertekende verbinding zonder de klantaanmelding' aan.",
       "wifi_fallback_password_refused": "De eigen wifi van de Powerwall (het wifi-terugvaladres) antwoordde maar weigerde het gatewaywachtwoord. Controleer het op de QR-sticker (letters zijn hoofdletters). Met een klantwachtwoord wordt het gatewaywachtwoord hier gecontroleerd.",
       "password_required": "Ondertekende toegang heeft het gateway-wachtwoord nodig.",
       "invalid_rsa_key": "Dat is geen private RSA-sleutel in PEM-formaat. Upload het bestand met de private sleutel (het begint met `-----BEGIN`), niet de publieke sleutel.",
@@ -224,7 +248,9 @@
       "owner_api_refused": "Je bent ingelogd, maar de Tesla Owner API heeft de token geweigerd (HTTP 403). Log opnieuw in; blijft dit gebeuren, dan heeft Tesla misschien zijn aanmeldregels weer veranderd: meld dan een probleem (issue).",
       "invalid_token": "Tesla heeft die refresh-token niet geaccepteerd. Hij is misschien verlopen of door een andere app gebruikt: haal een nieuwe op in je token-app. De aanmeldlink is niet veranderd.",
       "invalid_callback": "Dat is geen aanmeldadres van de link hierboven. Plak het volledige adres `tesla://auth/callback?code=…` van deze link (een oudere link werkt niet meer), of een refresh-token. De link is niet veranderd.",
-      "gateway_locked": "De gateway weigert aanmeldingen na te veel pogingen. Wacht ongeveer 15 minuten en probeer het dan opnieuw."
+      "gateway_locked": "De gateway weigert aanmeldingen na te veel pogingen. Wacht ongeveer 15 minuten en probeer het dan opnieuw.",
+      "cloud_only_off_grid": "De Powerwall is van het net door een hier gestarte sessie, en alleen de lokale verbinding kan hem weer aansluiten. Sluit hem eerst weer aan.",
+      "customer_login_required": "Deze gateway beantwoordt de ondertekende verbinding pas na de klantaanmelding. Ga terug en voer het gatewaywachtwoord in, en het klantwachtwoord als dat is gewijzigd."
     },
     "abort": {
       "already_configured": "Deze Powerwall is al ingesteld.",
@@ -251,9 +277,9 @@
       "missing_configuration": "Voeg eerst de Tesla-ontwikkelaarsapp toe onder Instellingen → Applicatiegegevens.",
       "oauth_implementation_unavailable": "De Tesla-ontwikkelaarsapp is niet beschikbaar. Controleer de applicatiegegevens.",
       "fleet_not_registered": "Tesla weigerde de ontwikkelaarsapp (HTTP 412): het domein is voor de regio van je account niet bij Tesla geregistreerd. Registreer het zoals beschreven in de [installatiehandleiding]({docs_url}) en meld je daarna opnieuw aan.",
-      "pypowerwall_too_old": "In Home Assistant is pypowerwall {found} geladen, maar deze integratie heeft {required} of nieuwer nodig. Een andere aangepaste integratie met een oudere pypowerwall heeft die eerst geladen (bijvoorbeeld ha-pypowerwall). Verwijder die integratie (uitschakelen is niet genoeg), herstart Home Assistant en begin de installatie opnieuw.",
       "new_key_cancelled": "Niets gewijzigd: de huidige sleutel blijft werken.",
-      "fleet_signin_cancelled": "Niets gewijzigd: de hier bewaarde Tesla-aanmeldingen blijven zoals ze waren."
+      "fleet_signin_cancelled": "Niets gewijzigd: de hier bewaarde Tesla-aanmeldingen blijven zoals ze waren.",
+      "cloud_no_gateway_id": "De cloud van Tesla gaf geen gateway-ID voor deze locatie, die de integratie nodig heeft om Powerwalls uit elkaar te houden. Stel deze Powerwall in met een lokale verbinding."
     }
   },
   "options": {
@@ -483,6 +509,21 @@
       },
       "reconnect_grid": {
         "name": "Opnieuw met het net verbinden"
+      },
+      "delay_calibration": {
+        "name": "Batterijkalibratie uitstellen"
+      },
+      "start_max_backup": {
+        "name": "Max-back-up starten"
+      },
+      "freeze_charge_only": {
+        "name": "Batterij bevriezen (alleen laden)"
+      },
+      "freeze_discharge_only": {
+        "name": "Batterij bevriezen (alleen ontladen)"
+      },
+      "go_off_grid": {
+        "name": "Ga off-grid"
       }
     },
     "number": {
@@ -491,6 +532,12 @@
       },
       "off_grid_reserve": {
         "name": "Off-grid reserve voor laden van voertuig"
+      },
+      "site_import_limit": {
+        "name": "Afnamelimiet van de locatie"
+      },
+      "site_export_limit": {
+        "name": "Teruglevering-limiet van de locatie"
       }
     },
     "select": {
@@ -666,6 +713,26 @@
       "unit_pack_capacity": {
         "name": "Batterijcapaciteit"
       },
+      "pack_readings": {
+        "name": "{pack} metingen",
+        "state": {
+          "read": "Gelezen",
+          "not_read": "Niet gelezen"
+        }
+      },
+      "unit_pack_readings": {
+        "name": "Metingen",
+        "state": {
+          "read": "Gelezen",
+          "not_read": "Niet gelezen"
+        }
+      },
+      "pack_heatsink_temperature": {
+        "name": "{pack} Koellichaamtemperatuur omvormer"
+      },
+      "unit_pack_heatsink_temperature": {
+        "name": "Koellichaamtemperatuur omvormer"
+      },
       "pack_temperature": {
         "name": "{pack} temperatuur"
       },
@@ -802,7 +869,7 @@
         "state": {
           "ok": "OK",
           "mismatch": "Meters wijken af",
-          "unknown": "Nog te weinig gegevens"
+          "collecting": "Nog te weinig gegevens"
         }
       },
       "flow_solar_to_home": {
@@ -825,6 +892,9 @@
       },
       "flow_grid_to_battery": {
         "name": "Netenergie naar batterij"
+      },
+      "own_use_energy": {
+        "name": "Energie voor eigen gebruik"
       },
       "battery_round_trip_efficiency": {
         "name": "Batterijrendement (laden en ontladen)"
@@ -891,6 +961,72 @@
       },
       "calibration_delays_left": {
         "name": "Resterende kalibratie-uitstellen"
+      },
+      "pack_inverter_power": {
+        "name": "{pack} omvormervermogen"
+      },
+      "unit_pack_inverter_power": {
+        "name": "Omvormervermogen"
+      },
+      "pack_inverter_charge_power": {
+        "name": "{pack} laadvermogen omvormer"
+      },
+      "unit_pack_inverter_charge_power": {
+        "name": "Laadvermogen omvormer"
+      },
+      "pack_inverter_discharge_power": {
+        "name": "{pack} ontlaadvermogen omvormer"
+      },
+      "unit_pack_inverter_discharge_power": {
+        "name": "Ontlaadvermogen omvormer"
+      },
+      "pack_inverter_voltage_l1": {
+        "name": "{pack} omvormerspanning L1"
+      },
+      "unit_pack_inverter_voltage_l1": {
+        "name": "Omvormerspanning L1"
+      },
+      "pack_inverter_voltage_l2": {
+        "name": "{pack} omvormerspanning L2"
+      },
+      "unit_pack_inverter_voltage_l2": {
+        "name": "Omvormerspanning L2"
+      },
+      "pack_inverter_voltage": {
+        "name": "{pack} omvormerspanning tussen fasen"
+      },
+      "unit_pack_inverter_voltage": {
+        "name": "Omvormerspanning tussen fasen"
+      },
+      "pack_inverter_frequency": {
+        "name": "{pack} omvormerfrequentie"
+      },
+      "unit_pack_inverter_frequency": {
+        "name": "Omvormerfrequentie"
+      },
+      "pack_inverter_nominal_power": {
+        "name": "{pack} nominaal omvormervermogen"
+      },
+      "unit_pack_inverter_nominal_power": {
+        "name": "Nominaal omvormervermogen"
+      },
+      "pack_available_charge_power": {
+        "name": "{pack} beschikbaar laadvermogen"
+      },
+      "unit_pack_available_charge_power": {
+        "name": "Beschikbaar laadvermogen"
+      },
+      "pack_available_discharge_power": {
+        "name": "{pack} beschikbaar ontlaadvermogen"
+      },
+      "unit_pack_available_discharge_power": {
+        "name": "Beschikbaar ontlaadvermogen"
+      },
+      "pack_power_limiter": {
+        "name": "{pack} reden vermogensbegrenzing"
+      },
+      "unit_pack_power_limiter": {
+        "name": "Reden vermogensbegrenzing"
       }
     },
     "switch": {
@@ -975,6 +1111,9 @@
     "resume_refused": {
       "message": "De Powerwall heeft het hervatten niet geaccepteerd. Zie het logboek voor details."
     },
+    "battery_commands_not_granted": {
+      "message": "De firmware van de Powerwall ({firmware}) staat geen batterijopdrachten toe met de sleutel van deze integratie; de gateway antwoordde \"{reason}\". Instellingen wijzigen werkt nog steeds."
+    },
     "off_grid_needs_v1r": {
       "message": "Off-grid gaan heeft de ondertekende verbinding (v1r) nodig. Registreer een sleutel in de installatie van de integratie, of gebruik de Tesla-app."
     },
@@ -1025,9 +1164,6 @@
     },
     "history_already_imported": {
       "message": "{sensor} heeft al geschiedenis uit die periode: die is al geïmporteerd."
-    },
-    "pypowerwall_too_old": {
-      "message": "In Home Assistant is pypowerwall {found} geladen, maar deze integratie heeft {required} of nieuwer nodig. Een andere aangepaste integratie heeft de oudere versie geladen: verwijder die en herstart Home Assistant."
     },
     "command_needs_v1r": {
       "message": "Hiervoor is de ondertekende (v1r) verbinding met de gateway nodig."
@@ -1458,6 +1594,10 @@
       "title": "Tesla heeft een ander tarief opgeslagen",
       "description": "Het tarief is via {backend} verzonden, maar de prijzen die Tesla teruggeeft, of de tijden waarop ze gelden, wijken af. Controleer het tarief in de Tesla-app; deze melding verdwijnt zodra Tesla het verzonden tarief toont."
     },
+    "battery_commands_not_granted": {
+      "title": "Powerwall-firmware weigert batterijopdrachten",
+      "description": "Firmware {firmware} weigert batterijsturing en hervatten met de sleutel van deze integratie (\"operation not granted\"). Batterijsturing, de bevriesknoppen en laden of ontladen tot een niveau werken niet tot Tesla ze weer toestaat; instellingen wijzigen werkt gewoon. Deze melding verdwijnt zodra een batterijopdracht weer wordt geaccepteerd of de firmware verandert."
+    },
     "powerwall_follower_hidden": {
       "title": "Er ontbreekt een Powerwall 3 in de metingen",
       "description": "{count} Powerwall 3 van deze gateway staan niet in de metingen. Via de ondertekende verbinding zijn volg-Powerwalls niet bereikbaar over het thuisnetwerk: ze worden alleen via de eigen wifi van de Powerwall gelezen.\n\nAls Home Assistant die wifi bereikt, stel **Wifi-terugvaladres** in op `192.168.91.1` (integratiemenu → **Opnieuw configureren**). Totalen voor vermogen, energie en capaciteit bevatten al elke Powerwall; alleen de accupacks, temperaturen en ventilatoren van de ontbrekende units ontbreken. Dit verdwijnt vanzelf zodra ze verschijnen."
@@ -1523,7 +1663,7 @@
         "fwupdatesucceeded": "De laatste firmware-update is geïnstalleerd",
         "baggr_a007_endofcharge": "Batterij is vol",
         "backfeedlimited": "Teruglevering aan het net wordt beperkt (terugleverinstelling of -limiet)",
-        "chargeonlyfromsolaroverride": "Laden van het net is niet toegestaan; alleen laden met zonne-energie",
+        "chargeonlyfromsolaroverride": "Laden van het net is toegestaan; de regel voor alleen zonneladen is opgeheven",
         "selfconsumptionreservedlimit": "Batterij staat op de back-upreserve",
         "pch_a054_pwsdisabledmpptenableline": "De ingebouwde zonne-ingangen (MPPT) van de Powerwall staan uit; normaal als de panelen een eigen omvormer hebben",
         "bms_a045_sw_soc_change": "Batterij heeft haar laadniveau opnieuw gekalibreerd",
@@ -1563,14 +1703,26 @@
         "pws_a091_nvmmmigratestuck": "Een geheugenmigratie in de Powerwall is niet afgerond (gezien na een firmware-update)",
         "solarchargeonlylimited": "Er is om laden gevraagd, maar op dit moment mag alleen zonne-energie de batterij laden",
         "rampratelimited": "Hoe snel het vermogen mag veranderen wordt begrensd (vaak gezien tijdens het laden)",
-        "pws_a007_mcipvirrationalabc": "De Powerwall vond de metingen van zijn zonne-ingangen (A–C) onwaarschijnlijk (gezien rond zonsopgang)"
+        "pws_a007_mcipvirrationalabc": "De Powerwall vond de metingen van zijn zonne-ingangen (A–C) onwaarschijnlijk (gezien rond zonsopgang)",
+        "pws_a008_mcipvirrationaldef": "De Powerwall vond de metingen van zijn zonne-ingangen (D–F) onwaarschijnlijk",
+        "pws_a039_pvunavailable": "De Powerwall meldde zijn zonne-ingangen als niet beschikbaar (enkele seconden gezien)",
+        "pch_a032_invlostcurrentcontrol": "De omvormer van de Powerwall meldde dat hij de controle over zijn stroom verloor",
+        "pws_a088_afcisvmbaselinearc": "De vlamboogdetectie van de Powerwall meldde een vlamboog in haar referentiemeting",
+        "pws_a083_afcisvmtriggered": "De vlamboogdetectie van de Powerwall is geactiveerd",
+        "pws_a067_afciearlywarning": "De vlamboogdetectie van de Powerwall gaf een vroege waarschuwing",
+        "pws_a068_afcilatewarning": "De vlamboogdetectie van de Powerwall gaf een late waarschuwing",
+        "pws_a011_afcifaultdata1": "Detailgegevens van de vlamboogdetectie van de Powerwall (gezien samen met andere vlamboogmeldingen)",
+        "pws_a022_afcifaultdata2": "Detailgegevens van de vlamboogdetectie van de Powerwall (gezien samen met andere vlamboogmeldingen)",
+        "pws_a023_afcifaultdata3": "Detailgegevens van de vlamboogdetectie van de Powerwall (gezien samen met andere vlamboogmeldingen)",
+        "pws_a026_afcifaultdata6": "Detailgegevens van de vlamboogdetectie van de Powerwall (gezien samen met andere vlamboogmeldingen)",
+        "pws_a010_afcifault": "De vlamboogdetectie van de Powerwall meldde een fout"
       }
     },
     "alert_short": {
       "options": {
         "fwupdatesucceeded": "Firmware-update geslaagd",
         "backfeedlimited": "Teruglevering beperkt",
-        "chargeonlyfromsolaroverride": "Alleen zonneladen",
+        "chargeonlyfromsolaroverride": "Laden van het net toegestaan",
         "selfconsumptionreservedlimit": "Op back-upreserve",
         "pch_a054_pwsdisabledmpptenableline": "Zonne-ingangen uit",
         "bms_a045_sw_soc_change": "Laadniveau gekalibreerd",
@@ -1609,7 +1761,19 @@
         "pws_a091_nvmmmigratestuck": "Geheugenmigratie niet afgerond",
         "solarchargeonlylimited": "Laden beperkt tot zonne-energie",
         "rampratelimited": "Vermogensramp begrensd",
-        "pws_a007_mcipvirrationalabc": "Zonnemetingen onwaarschijnlijk"
+        "pws_a007_mcipvirrationalabc": "Zonnemetingen onwaarschijnlijk",
+        "pws_a008_mcipvirrationaldef": "Zonnemetingen onwaarschijnlijk (D–F)",
+        "pws_a039_pvunavailable": "Zonne-ingangen niet beschikbaar",
+        "pch_a032_invlostcurrentcontrol": "Omvormer: stroomregeling verloren",
+        "pws_a088_afcisvmbaselinearc": "Vlamboog in referentiemeting",
+        "pws_a083_afcisvmtriggered": "Vlamboogdetectie geactiveerd",
+        "pws_a067_afciearlywarning": "Vlamboog: vroege waarschuwing",
+        "pws_a068_afcilatewarning": "Vlamboog: late waarschuwing",
+        "pws_a011_afcifaultdata1": "Vlambooggegevens 1",
+        "pws_a022_afcifaultdata2": "Vlambooggegevens 2",
+        "pws_a023_afcifaultdata3": "Vlambooggegevens 3",
+        "pws_a026_afcifaultdata6": "Vlambooggegevens 6",
+        "pws_a010_afcifault": "Fout in vlamboogdetectie"
       }
     },
     "logbook": {

@@ -62,7 +62,7 @@ async def test_refused_write(hass: HomeAssistant, fake_powerwall) -> None:
 async def test_needs_signed_connection(hass: HomeAssistant, fake_powerwall) -> None:
     entry = await _setup(hass, V1R)
     coordinator = entry.runtime_data.coordinator
-    coordinator._pw.tedapi_mode = "full"
+    local(fake_powerwall).tedapi_mode = "full"
     with pytest.raises(HomeAssistantError) as err:
         await coordinator.async_set_solar_curtailment(True)
     assert err.value.translation_key == "curtailment_needs_v1r"

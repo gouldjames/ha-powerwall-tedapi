@@ -154,6 +154,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: TedapiC
     data, pack_serials = number_packs(dict(coordinator.data or {}))
     # So are the Wall Connectors' serials.
     data["wall_connectors"] = list((data.get("wall_connectors") or {}).values())
+    # The followers are keyed by serial too.
+    followers = data.get("follower_units") or {}
+    pack_serials += tuple(serial for serial in followers if serial not in pack_serials)
+    data["follower_units"] = list(followers.values())
     # Serials of Powerwall 3s missing from the readings: only how many.
     if isinstance(data.get("missing_powerwalls"), list):
         data["missing_powerwalls"] = len(data["missing_powerwalls"])
@@ -169,6 +173,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: TedapiC
     result: dict[str, Any] = {
         "entry": redact_values(async_redact_data(entry.as_dict(), TO_REDACT), secrets),
         "connection_mode": coordinator.connection_mode,
+        # False: a signed connection that never logs in as the customer.
+        "customer_login": coordinator.customer_login,
         # The password itself is redacted, also when empty: say whether one is set.
         "customer_password_set": bool(entry.data.get(CONF_CUSTOMER_PASSWORD)),
         "control_enabled": coordinator.control_enabled,
@@ -181,6 +187,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: TedapiC
         "flows_filled": {"gaps": coordinator.flows.filled_gaps, "kwh": round(coordinator.flows.filled_kwh, 3)},
         "token_cache": token,
         "dispatch": runtime.dispatch.as_dict() if runtime.dispatch else None,
+        "battery_commands_refused_on": coordinator.commands_refused,
+        # The gateway's last answer to each kind of local command sent since
+        # the last restart: which ones this firmware takes from this key.
+        "gateway_commands": redact_values(dict(coordinator.command_results), secrets),
         "data": redact_values(async_redact_data(data, TO_REDACT), secrets),
         "tesla_tariff": redact_tariff(coordinator.tariff, secrets) if coordinator.tariff_enabled else None,
     }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from aiopytedapi import GatewayConnectionError, MessageFaultError
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -79,7 +80,7 @@ async def test_signed_connection_entities(hass: HomeAssistant) -> None:
     assert keys.attributes["this_key"] == "verified"
     assert keys.attributes["states"] == {"verified": 1, "pending_verification_timeout": 1}
     assert keys.attributes["keys"][1] == {"fingerprint": "b" * 16, "type": "customer_mobile_app",
-                                          "state": "pending_verification_timeout",
+                                          "roles": ["customer"], "state": "pending_verification_timeout",
                                           "added": "2026-11-01T00:00:00+00:00", "this_key": False}
     assert "Phone" not in str(keys.attributes)
 
@@ -257,6 +258,73 @@ async def test_set_site_limit(hass: HomeAssistant) -> None:
     assert _calls("set_export") == [("set_export", None)]
 
 
+async def _enable(hass: HomeAssistant, entry: MockConfigEntry, *keys: str) -> None:
+    registry = er.async_get(hass)
+    for key in keys:
+        registry.async_update_entity(registry.async_get_entity_id("number", DOMAIN, f"{DIN}_{key}"), disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_site_limit_numbers(hass: HomeAssistant) -> None:
+    """2.10.0: the site limits as number entities, disabled by default (they
+    send a new limit without the action's confirm)."""
+    FakeTedapi.limits.update({"import": None, "export": 5})
+    entry = await _setup(hass, V1R)
+    registry = er.async_get(hass)
+    for key in ("site_import_limit", "site_export_limit"):
+        entity = registry.async_get(registry.async_get_entity_id("number", DOMAIN, f"{DIN}_{key}"))
+        assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert entity.entity_category is EntityCategory.CONFIG
+        assert _state(hass, "number", key) is None
+        # The sensor of the same name stays.
+        assert _state(hass, "sensor", key) is not None
+    assert not _calls("set_import") and not _calls("set_export")
+
+    await _enable(hass, entry, "site_import_limit", "site_export_limit")
+    coordinator = entry.runtime_data.coordinator
+    coordinator._apply_extras(site_limits={"import_limit_kw": None, "export_limit_kw": 5})
+    await hass.async_block_till_done()
+    # No limit set: unknown. A set limit: its value in kW.
+    assert _state(hass, "number", "site_import_limit").state == "unknown"
+    export = _state(hass, "number", "site_export_limit")
+    assert export.state == "5"
+    assert (export.attributes["unit_of_measurement"], export.attributes["min"], export.attributes["max"],
+            export.attributes["step"], export.attributes["mode"]) == ("kW", 0, 10000, 0.1, "box")
+
+    await hass.services.async_call("number", "set_value", {"entity_id": export.entity_id, "value": 3.5},
+                                   blocking=True)
+    assert _calls("set_export") == [("set_export", 3.5)]
+    assert _state(hass, "number", "site_export_limit").state == "3.5"
+    assert _state(hass, "sensor", "site_export_limit").state == "3.5"
+    imported = _state(hass, "number", "site_import_limit")
+    await hass.services.async_call("number", "set_value", {"entity_id": imported.entity_id, "value": 12},
+                                   blocking=True)
+    assert _calls("set_import") == [("set_import", 12.0)]
+    assert _state(hass, "number", "site_import_limit").state == "12.0"
+
+    # A refused or failed command is an error, and the value stays.
+    FakeTedapi.error = GatewayConnectionError("no route")
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call("number", "set_value", {"entity_id": export.entity_id, "value": 1},
+                                       blocking=True)
+    assert err.value.translation_key == "gateway_command_failed"
+    assert _state(hass, "number", "site_export_limit").state == "3.5"
+    FakeTedapi.error = None
+
+    # The command needs the gateway: unavailable while it can't be reached.
+    coordinator.async_set_updated_data({**coordinator.data, "local_ok": False})
+    await hass.async_block_till_done()
+    assert _state(hass, "number", "site_export_limit").state == "unavailable"
+
+
+async def test_no_site_limit_numbers_without_the_signed_connection(hass: HomeAssistant) -> None:
+    await _setup(hass, WIFI)
+    registry = er.async_get(hass)
+    for key in ("site_import_limit", "site_export_limit"):
+        assert registry.async_get_entity_id("number", DOMAIN, f"{DIN}_{key}") is None
+
+
 async def test_set_site_limit_on_a_fast_poll(hass: HomeAssistant) -> None:
     entry = await _setup(hass, {**V1R, "scan_interval": 300})
     coordinator = entry.runtime_data.coordinator
@@ -338,6 +406,10 @@ async def test_diagnostics_redact_fingerprints(hass: HomeAssistant) -> None:
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     keys = diagnostics["data"]["registered_keys"]
     assert keys["count"] == 2
+    # What a 27.x report needs: this key's state, and each key's type and roles.
+    assert keys["this_key"] == "verified"
+    assert [(k["type"], k["roles"], k["this_key"]) for k in keys["keys"]] == [
+        ("customer_mobile_app", ["customer"], True), ("customer_mobile_app", ["customer"], False)]
     assert "bbbbbbbb" not in str(diagnostics) and "aaaaaaaa" not in str(diagnostics)
     assert diagnostics["data"]["network"]["active"] == "wifi"
 

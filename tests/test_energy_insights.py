@@ -232,6 +232,9 @@ def test_phase_extraction() -> None:
     # A Powerwall 3 without a sync board: the block is there, its signals aren't.
     assert phases.extract({"TESYNC--None--None": {"ISLAND_VL1N_Main": None}}) == nothing
     assert phases.extract(None) == nothing
+    # Grid phases with voltage: one here (L2 reads 0 V), three on a three-phase site.
+    assert phases.grid_phases(found) == 1 and phases.grid_phases(nothing) == 0 and phases.grid_phases(None) == 0
+    assert phases.grid_phases({"grid_voltage": {"1": 241.2, "2": 239.8, "3": 243.1}}) == 3
 
 
 async def test_phase_sensors_only_for_what_is_in_use(hass: HomeAssistant, fake_powerwall) -> None:

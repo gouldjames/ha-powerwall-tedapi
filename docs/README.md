@@ -5,7 +5,7 @@ Tesla Powerwall TEDAPI for Home Assistant: local monitoring and control of a Tes
 ## Getting started
 
 - **[Quick start](quick-start.md)**: from nothing to a working Powerwall in Home Assistant, the recommended way.
-- **[Setup in detail](setup.md)**: every way to connect, the Tesla sign-in, registering through the Fleet API, and the Wi-Fi password connection.
+- **[Setup in detail](setup.md)**: every way to connect, the Tesla sign-in, registering through the Fleet API, the Wi-Fi password connection, cloud only, and a gateway that refuses its login.
 - **[Configuration](configuration.md)**: options, reconfiguring, re-registering the key, and removing the integration.
 - **[Migrating from another integration](migration.md)**: coming from the core Tesla Powerwall, Tesla Fleet, Teslemetry or a pypowerwall proxy.
 
@@ -20,7 +20,7 @@ Tesla Powerwall TEDAPI for Home Assistant: local monitoring and control of a Tes
 
 ## Reference
 
-- **[Entities](entities.md)**: every sensor, switch, select, number, calendar and event, with its attributes.
+- **[Entities](entities.md)**: every sensor, switch, select, number, button, calendar and event, with its attributes.
 - **[Actions](actions.md)**: dispatch, freeze (one way only), charge/discharge to a level, max backup, go off-grid and back, site limits, calibration delay, registered keys, tariff and history import.
 - **[Events](events.md)**: the events the integration fires, with their data.
 - **[MQTT](mqtt.md)**: the optional MQTT topics and payloads, for tools outside Home Assistant.

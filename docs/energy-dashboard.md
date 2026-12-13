@@ -2,6 +2,8 @@
 
 The integration's lifetime energy sensors are ready for Home Assistant's **Energy dashboard**: they are `total_increasing` counters in kWh, read from the gateway's own meters.
 
+The gateway gives those counters only with its customer login. A [signed connection without the customer login](setup.md#which-password) and a [cloud-only](setup.md#d-cloud-only-no-local-connection) entry don't have these sensors: put Home Assistant's **Integral** helper on the power sensors instead (an estimate).
+
 ## Set it up
 
 Open **Settings → Dashboards → Energy** (or select the ⚙️ on the Energy dashboard).
@@ -55,7 +57,7 @@ If a card shows the flow the wrong way round, it expects the opposite sign: use 
 
 ## Checking the numbers
 
-- **Grid counter check** (diagnostic) compares today's grid counters with the grid power readings. *OK* means they agree within 10 %.
+- **Grid counter check** (diagnostic) compares today's grid counters with the grid power readings. *OK* means they agree within 10 % or 0.5 kWh. With more than one grid phase it compares net energy.
 - Readings missed while the gateway was unreachable stay missing in the power history, but the lifetime counters catch up: the energy used meanwhile appears in the hour the gateway answers again.
 - While the gateway itself restarts (a firmware update, for example), it counts nothing: the grid energy of those minutes is missing from its counters, and from the Tesla app's figures too. The sensors pass the counters on unchanged.
 - A reading that is missing, zero or lower than the last one is ignored, so a glitch never shows up as a huge spike or a meter reset. A reading below 90 % of the last one that stays for 10 readings in a row is taken as a real counter reset; a smaller dip keeps the last value until the counter passes it.

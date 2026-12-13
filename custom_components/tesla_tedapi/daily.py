@@ -88,6 +88,12 @@ class DailyEnergy:
 
 # Grid counter check: today's grid energy from the counters against the same
 # energy integrated from the grid power readings, over the same intervals.
+#
+# With one grid phase, import and export are compared each on its own. With
+# more, the gateway counts every phase on its own (one phase importing while
+# another exports adds to both counters) and the grid power is their sum, so
+# only the net (import - export) can agree: the net is compared, against the
+# energy that passed in both directions.
 MAX_GAP = timedelta(minutes=5)  # longer between readings: a gap, not counted
 MIN_COVERED = timedelta(hours=1)
 MIN_KWH = 0.5
@@ -97,6 +103,7 @@ MISMATCH_KWH = 0.5
 
 class GridCheck:
     def __init__(self) -> None:
+        self.phases = 0  # grid phases with voltage, the most seen; 0: not reported
         self._reset(None)
 
     def _reset(self, day: date | None) -> None:
@@ -107,8 +114,11 @@ class GridCheck:
         self.gaps = 0
         self.last: tuple[datetime, float, float, float] | None = None  # time, W, import, export
 
-    def update(self, day: date | None, power: Any, imported: Any, exported: Any, now: datetime) -> None:
-        """One reading: grid power (W, + import) and the lifetime grid counters (kWh)."""
+    def update(self, day: date | None, power: Any, imported: Any, exported: Any, now: datetime, *,
+               phases: int = 0) -> None:
+        """One reading: grid power (W, + import), the lifetime grid counters
+        (kWh) and how many grid phases carry voltage (0: not reported)."""
+        self.phases = max(self.phases, phases)
         if day != self.day:
             self._reset(day)
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (power, imported, exported)):
@@ -145,10 +155,19 @@ class GridCheck:
         def pct(counter: float, power: float) -> float | None:
             return round((counter - power) / power * 100, 1) if power > 0 else None
 
-        state = "unknown"
+        # Not "unknown": Home Assistant shows that for a sensor without a
+        # value, and an automation couldn't tell the two apart (#47).
+        state = "collecting"
         enough = self.covered >= MIN_COVERED.total_seconds() and \
             self.power_import + self.power_export >= MIN_KWH
-        if enough:
+        extra_import = self.counter_import - self.power_import
+        extra_export = self.counter_export - self.power_export
+        net = extra_import - extra_export
+        several = self.phases > 1
+        if enough and several:
+            passed = self.power_import + self.power_export
+            state = "mismatch" if abs(net) > MISMATCH_KWH and abs(net) / passed * 100 > MISMATCH_PCT else "ok"
+        elif enough:
             off = any(abs(c - p) > MISMATCH_KWH and (p <= 0 or abs(c - p) / p * 100 > MISMATCH_PCT)
                       for c, p in ((self.counter_import, self.power_import),
                                    (self.counter_export, self.power_export)))
@@ -161,6 +180,11 @@ class GridCheck:
             "power_export_kwh": round(self.power_export, 3),
             "import_difference_pct": pct(self.counter_import, self.power_import),
             "export_difference_pct": pct(self.counter_export, self.power_export),
+            "net_difference_kwh": round(net, 3),
+            # Counted in both directions at once: imported on one phase while
+            # another exported.
+            "cross_phase_kwh": round(max(min(extra_import, extra_export), 0.0), 3) if several else None,
+            "grid_phases": self.phases or None,
             "covered_minutes": round(self.covered / 60),
             "gaps": self.gaps,
         }
@@ -170,7 +194,7 @@ class GridCheck:
         return {"day": self.day.isoformat() if self.day else None,
                 "power_import": self.power_import, "power_export": self.power_export,
                 "counter_import": self.counter_import, "counter_export": self.counter_export,
-                "covered": self.covered, "gaps": self.gaps,
+                "covered": self.covered, "gaps": self.gaps, "phases": self.phases,
                 "last": [last[0].isoformat(), *last[1:]] if last else None}
 
     def restore(self, stored: dict[str, Any]) -> None:
@@ -179,6 +203,7 @@ class GridCheck:
         for key in ("power_import", "power_export", "counter_import", "counter_export", "covered"):
             setattr(self, key, float(stored.get(key) or 0.0))
         self.gaps = int(stored.get("gaps") or 0)
+        self.phases = int(stored.get("phases") or 0)
         last = stored.get("last")
         when = dt_util.parse_datetime(last[0]) if isinstance(last, list) and len(last) == 4 else None
         self.last = (when, float(last[1]), float(last[2]), float(last[3])) if when else None

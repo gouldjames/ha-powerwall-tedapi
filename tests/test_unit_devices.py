@@ -146,10 +146,10 @@ async def test_on_off_on(hass: HomeAssistant, fake_powerwall) -> None:
 
 async def test_a_pack_read_later_moves_its_sensors(hass: HomeAssistant, fake_powerwall) -> None:
     """A fan or solar input whose Powerwall has no battery pack in the
-    readings yet (a follower read after the leader) has no unit device to go
-    to: it starts on the gateway's, and moves to its Powerwall's device when
-    the pack is read, without a reload. A disabled sensor moves too."""
-    FakePowerwall.battery_blocks = BLOCKS
+    readings yet, and isn't in the gateway's config either, has no unit
+    device to go to: it starts on the gateway's, and moves to its Powerwall's
+    device when the pack is read, without a reload. A disabled sensor moves
+    too."""
     FakePowerwall.extra_packs = {k: v for k, v in FOLLOWER_VITALS.items() if not k.startswith("TEPOD--1707")}
     entry = await _setup(hass, V1R, {"unit_devices": True})
     gateway = _device(hass, DIN)
@@ -177,6 +177,31 @@ async def test_a_pack_read_later_moves_its_sensors(hass: HomeAssistant, fake_pow
     await _refresh(hass, entry)
     assert hass.states.get(entity_ids["fan_2A_speed"]).state == "1200.0"
     assert _entity(hass, "fan_2A_speed").device_id == follower.id
+
+
+async def test_a_follower_in_the_config_has_its_device_before_it_is_read(hass: HomeAssistant,
+                                                                         fake_powerwall) -> None:
+    """2.10.0: a follower the gateway's config lists gets its device from the
+    start, with a sensor that says it isn't read; what is read of it later
+    goes on that device."""
+    FakePowerwall.battery_blocks = BLOCKS
+    entry = await _setup(hass, V1R, {"unit_devices": True})
+    follower = _device(hass, f"{DIN}_{FOLLOWER}")
+    assert follower.name == "Powerwall 3 (2)" and follower.model == "Powerwall 3"
+    assert follower.serial_number == FOLLOWER and follower.via_device_id == _device(hass, DIN).id
+    readings = _entity(hass, f"pack_{FOLLOWER}_readings")
+    assert readings.device_id == follower.id
+    state = hass.states.get(readings.entity_id)
+    assert state.state == "not_read" and state.attributes["friendly_name"] == "Powerwall 3 (2) Readings"
+
+    FakePowerwall.extra_packs = FOLLOWER_VITALS
+    await _refresh(hass, entry)
+    await hass.async_block_till_done()
+    assert hass.states.get(readings.entity_id).state == "read"
+    for key in FOLLOWER_KEYS:
+        assert _entity(hass, key).device_id == follower.id, key
+    assert hass.states.get(_entity(hass, f"pack_{FOLLOWER}_health").entity_id).attributes["friendly_name"] == (
+        "Powerwall 3 (2) Battery health")
 
 
 async def test_new_install_with_the_option_on(hass: HomeAssistant, fake_powerwall) -> None:

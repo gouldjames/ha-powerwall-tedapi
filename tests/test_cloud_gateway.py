@@ -1,20 +1,26 @@
-"""The blocking helpers: the gateway's customer login (gateway.py) and the
-Tesla account and key registration calls (tesla_cloud.py). No network: the
-gateway's urlopen and pypowerwall's Tesla calls are replaced."""
+"""The gateway's customer login (gateway.py, blocking) and the Tesla account
+and key registration calls (tesla_cloud.py). No network: the gateway's
+urlopen and the Tesla HTTP client are replaced."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import ssl
 from unittest.mock import patch
 import urllib.error
+from urllib.parse import parse_qs, urlsplit
 
+from cryptography.hazmat.primitives.asymmetric import rsa
+import httpx
 import pytest
 
 from custom_components.tesla_tedapi import gateway, tesla_cloud
 
-from .conftest import DIN
+from .conftest import DIN, tesla_http
 
 HOST = "192.168.91.1"
 
@@ -83,26 +89,19 @@ def test_gateway_ignores_its_certificate() -> None:
 
 
 def test_start_login() -> None:
-    url = ("https://auth.tesla.com/oauth2/v3/authorize?client_id=ownerapi&code_challenge=abc"
-           "&code_challenge_method=S256&redirect_uri=tesla%3A%2F%2Fauth%2Fcallback&response_type=code"
-           "&scope=openid+email+offline_access&state=st")
-    with patch("pypowerwall.tesla_auth._build_auth_url", return_value=(url, "verifier", "st")):
-        login = tesla_cloud.start_login()
-    assert (login.code_verifier, login.state) == ("verifier", "st")
-    # pypowerwall's link, unchanged, with locale and prompt=login added (as the Tesla app signs in).
-    assert login.url == url + "&locale=en&prompt=login"
-
-
-def test_start_login_with_real_pypowerwall() -> None:
-    from urllib.parse import parse_qs, urlsplit
-
     login = tesla_cloud.start_login()
-    params = {k: v[0] for k, v in parse_qs(urlsplit(login.url).query).items()}
+    parts = urlsplit(login.url)
+    assert (parts.scheme, parts.netloc, parts.path) == ("https", "auth.tesla.com", "/oauth2/v3/authorize")
+    params = {k: v[0] for k, v in parse_qs(parts.query).items()}
     assert params["client_id"] == "ownerapi"
     assert params["redirect_uri"] == "tesla://auth/callback"
     assert params["scope"] == "openid email offline_access"
     assert params["state"] == login.state
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(login.code_verifier.encode()).digest()).rstrip(b"=")
+    assert (params["code_challenge"], params["code_challenge_method"]) == (challenge.decode(), "S256")
+    # As the Tesla app signs in: always Tesla's sign-in form.
     assert params["locale"] == "en" and params["prompt"] == "login"
+    assert tesla_cloud.start_login().state != login.state
 
 
 def test_parse_callback() -> None:
@@ -113,7 +112,7 @@ def test_parse_callback() -> None:
     for text in ("", "not a code", "https://auth.tesla.com/void/callback?state=S1&code="):
         with pytest.raises(tesla_cloud.TeslaAuthError):
             tesla_cloud.parse_callback(text, "S1")
-    with pytest.raises(tesla_cloud.TeslaAuthError, match="different login"):
+    with pytest.raises(tesla_cloud.TeslaAuthError, match="different sign-in"):
         tesla_cloud.parse_callback(url, "S2")
 
 
@@ -123,32 +122,59 @@ def test_is_refresh_token() -> None:
     assert not tesla_cloud.is_refresh_token("https://x/?code=eyJ" + "a" * 300)
 
 
-def test_refresh_login() -> None:
-    with patch("pypowerwall.tesla_auth._refresh_access_token", return_value={"access_token": "a"}):
-        assert tesla_cloud.refresh_login(" r ") == {"access_token": "a", "refresh_token": "r"}
-    with patch("pypowerwall.tesla_auth._refresh_access_token", side_effect=RuntimeError("401")), \
-            pytest.raises(tesla_cloud.TeslaAuthError):
-        tesla_cloud.refresh_login("r")
+def _id_token(claims: dict) -> str:
+    return f"h.{base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')}.s"
 
 
-def test_exchange_code_and_email() -> None:
-    with patch("pypowerwall.tesla_auth._exchange_code", return_value={"id_token": "t"}):
-        assert tesla_cloud.exchange_code("c", "v") == {"id_token": "t"}
-    with patch("pypowerwall.tesla_auth._exchange_code", side_effect=RuntimeError("bad code")), \
+async def test_refresh_login() -> None:
+    sent = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append((str(request.url), json.loads(request.content)))
+        return httpx.Response(200, json={"access_token": "a", "expires_in": 100})
+
+    with tesla_http(answer):
+        token = await tesla_cloud.refresh_login(" r ")
+    # The pasted refresh token is kept when Tesla doesn't send a new one.
+    assert (token["access_token"], token["refresh_token"]) == ("a", "r")
+    assert sent == [("https://auth.tesla.com/oauth2/v3/token",
+                     {"grant_type": "refresh_token", "client_id": "ownerapi", "refresh_token": "r"})]
+    with tesla_http(lambda request: httpx.Response(401, json={"error": "invalid_grant"})), \
             pytest.raises(tesla_cloud.TeslaAuthError):
-        tesla_cloud.exchange_code("c", "v")
-    with patch("pypowerwall.tesla_auth._extract_email_from_token", return_value=None) as extract:
-        assert tesla_cloud.token_email({}) == ""
-    extract.assert_called_once_with("")
+        await tesla_cloud.refresh_login("r")
+
+
+async def test_exchange_code_and_email() -> None:
+    sent = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"access_token": "a", "refresh_token": "r",
+                                         "id_token": _id_token({"email": "a@b.c"})})
+
+    with tesla_http(answer):
+        token = await tesla_cloud.exchange_code("c", "v")
+    assert (sent[0]["grant_type"], sent[0]["code"], sent[0]["code_verifier"]) == ("authorization_code", "c", "v")
+    assert (token["access_token"], token["refresh_token"]) == ("a", "r")
+    assert tesla_cloud.token_email(token) == "a@b.c"
+    assert tesla_cloud.token_email({}) == ""
+    with tesla_http(lambda request: httpx.Response(400, json={"error": "invalid_grant"})), \
+            pytest.raises(tesla_cloud.TeslaAuthError):
+        await tesla_cloud.exchange_code("c", "v")
 
 
 def test_save_token_and_site(tmp_path) -> None:
-    folder = str(tmp_path / "auth")
-    with patch("pypowerwall.tesla_auth.save_token") as save:
-        tesla_cloud.save_token({"a": 1}, folder, "a@b.c")
-    save.assert_called_once_with({"a": 1}, path=os.path.join(folder, ".pypowerwall.auth"), email="a@b.c")
-    tesla_cloud.save_site(folder, 42)
-    assert (tmp_path / "auth" / ".pypowerwall.site").read_text() == "42"
+    folder = tmp_path / "auth"
+    tesla_cloud.save_token({"access_token": "at", "refresh_token": "rt"}, str(folder), "a@b.c")
+    tesla_cloud.save_token({"access_token": "at2", "refresh_token": "rt2"}, str(folder), "d@e.f")
+    path = folder / ".pypowerwall.auth"
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    # The file pypowerwall's cloud mode reads; the first account is kept.
+    cache = json.loads(path.read_text())
+    assert cache["a@b.c"]["url"] == "https://auth.tesla.com/"
+    assert cache["a@b.c"]["sso"]["refresh_token"] == "rt" and cache["d@e.f"]["sso"]["access_token"] == "at2"
+    tesla_cloud.save_site(str(folder), 42)
+    assert (folder / ".pypowerwall.site").read_text() == "42"
 
 
 @pytest.mark.parametrize(("code", "resp", "error"), [
@@ -157,23 +183,31 @@ def test_save_token_and_site(tmp_path) -> None:
     (404, {"error": "not found"}, tesla_cloud.TeslaCloudError),
     (200, "not json", tesla_cloud.TeslaCloudError),
 ])
-def test_owner_api_errors(code, resp, error) -> None:
-    with patch("pypowerwall.v1r_register.api_call", return_value=(code, resp)), pytest.raises(error) as err:
-        tesla_cloud.energy_sites("token")
+async def test_owner_api_errors(code, resp, error) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(code, json=resp) if isinstance(resp, dict) else httpx.Response(code, text=resp)
+
+    with tesla_http(answer), pytest.raises(error) as err:
+        await tesla_cloud.energy_sites("token")
     assert err.value.status == code
 
 
-def test_energy_sites() -> None:
+async def test_energy_sites() -> None:
     products = {"response": [
         {"energy_site_id": 42, "gateway_id": DIN, "site_name": "Home"},
         {"energy_site_id": 43},
         {"vin": "5YJ3"},  # a car
     ]}
-    with patch("pypowerwall.v1r_register.api_call", return_value=(200, products)) as call:
-        sites = tesla_cloud.energy_sites("token")
+    sent = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append((request.method, str(request.url), request.headers["authorization"]))
+        return httpx.Response(200, json=products)
+
+    with tesla_http(answer):
+        sites = await tesla_cloud.energy_sites("token")
     assert sites == [tesla_cloud.EnergySite(42, DIN, "Home"), tesla_cloud.EnergySite(43, "", "43")]
-    assert call.call_args.args[0] == f"{tesla_cloud.OWNER_API}/api/1/products"
-    assert call.call_args.kwargs["token"] == "token"
+    assert sent == [("GET", f"{tesla_cloud.OWNER_API}/api/1/products", "Bearer token")]
 
 
 def test_ensure_rsa_key_creates_once(tmp_path) -> None:
@@ -215,37 +249,32 @@ def test_ensure_rsa_key_new_and_own_path(tmp_path) -> None:
     assert os.listdir(folder) == []
 
 
-def test_register_key_and_state() -> None:
-    calls = []
+async def test_register_key_and_state() -> None:
+    public_der = tesla_cloud.public_der_of(rsa.generate_private_key(public_exponent=65537, key_size=2048))
+    listed = base64.b64encode(public_der).decode()
+    sent = []
 
-    def api_call(url, method, data, token):
-        calls.append((url, data))
-        return 200, {"response": {}}
+    def message(body: dict) -> dict:
+        return {"response": {"message": {"Payload": {"Authorization": {"Message": body}}}}}
 
-    with patch("pypowerwall.v1r_register.api_call", api_call), \
-            patch("pypowerwall.v1r_register._check_key_state", return_value=tesla_cloud.KEY_PENDING) as check:
-        assert tesla_cloud.register_key(42, "token", b"der") == tesla_cloud.KEY_PENDING
-        assert tesla_cloud.key_state(42, "token", b"der") == tesla_cloud.KEY_PENDING
-    url, data = calls[0]
-    assert url.endswith("/api/1/energy_sites/42/command")
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append((str(request.url), json.loads(request.content)))
+        if len(sent) == 1:
+            return httpx.Response(200, json=message({"AddAuthorizedClientResponse": {"Client": {"State": 1}}}))
+        # Another key (the Tesla app's) is verified already: not this key's state.
+        return httpx.Response(200, json=message({"ListAuthorizedClientsResponse": {"Clients": [
+            {"PublicKey": base64.b64encode(b"other").decode(), "State": 3},
+            {"PublicKey": listed, "State": 2}]}}))
+
+    with tesla_http(answer):
+        assert await tesla_cloud.register_key(42, "token", public_der) == tesla_cloud.KEY_PENDING
+        assert await tesla_cloud.key_state(42, "token", public_der) == tesla_cloud.KEY_TIMEOUT
+    url, data = sent[0]
+    assert url == f"{tesla_cloud.OWNER_API}/api/1/energy_sites/42/command"
     assert data["command_type"] == "grpc_command"
     request = data["command_properties"]["message"]["authorization"]["add_authorized_client_request"]
-    assert request["public_key"] == "ZGVy"  # base64 of b"der"
-    assert "list_authorized_clients_request" in calls[1][1]["command_properties"]["message"]["authorization"]
-    check.assert_called_with({"response": {}}, pubkey_der=b"der")
-
-
-def test_wait_for_key_state() -> None:
-    states = iter([tesla_cloud.KEY_PENDING, None, tesla_cloud.KEY_VERIFIED])
-    with patch.object(tesla_cloud, "key_state", lambda *args: next(states)), \
-            patch.object(tesla_cloud.time, "sleep") as sleep:
-        assert tesla_cloud.wait_for_key_state(42, "t", b"k", timeout=60, delay=10) == tesla_cloud.KEY_VERIFIED
-    assert sleep.call_count == 2
-    # Still pending when the time runs out.
-    with patch.object(tesla_cloud, "key_state", return_value=tesla_cloud.KEY_PENDING), \
-            patch.object(tesla_cloud.time, "sleep") as sleep:
-        assert tesla_cloud.wait_for_key_state(42, "t", b"k", timeout=5, delay=10) == tesla_cloud.KEY_PENDING
-    sleep.assert_not_called()
+    assert (request["public_key"], request["description"]) == (listed, "Home Assistant")
+    assert "list_authorized_clients_request" in sent[1][1]["command_properties"]["message"]["authorization"]
 
 
 def test_redact_token_file(tmp_path) -> None:
@@ -258,32 +287,27 @@ def test_redact_token_file(tmp_path) -> None:
 
 
 def test_tesla_tls_is_capped_at_1_2() -> None:
-    import ssl
-
-    from pypowerwall import tesla_auth, v1r_register
-    from pypowerwall.cloud.teslapy import Tesla
-
-    ctx = tesla_cloud.tesla_ssl_context()
-    assert ctx.maximum_version == ssl.TLSVersion.TLSv1_2
-    assert ctx.verify_mode == ssl.CERT_REQUIRED
-    # Explicit verify settings pass through unchanged.
-    assert tesla_cloud.tesla_ssl_context(False) is False
-    assert tesla_cloud.tesla_ssl_context("/ca.pem") == "/ca.pem"
-
-    tesla_cloud.use_tesla_tls()
-    # Sign-in and refresh, the Owner API calls and the cloud backup's client.
-    for verify in (tesla_auth._httpx_auth_verify(), v1r_register._ssl_ctx(), Tesla._httpx_auth_verify(True)):
-        assert verify.maximum_version == ssl.TLSVersion.TLSv1_2
+    # Sign-in, token refresh and every Owner API call: aiopytedapi's client.
+    assert tesla_cloud.tesla.tesla_ssl_context().maximum_version == ssl.TLSVersion.TLSv1_2
+    assert tesla_cloud.tesla.tesla_ssl_context().verify_mode == ssl.CERT_REQUIRED
 
 
-def test_tesla_calls_use_the_tls_policy() -> None:
-    with patch.object(tesla_cloud, "use_tesla_tls") as use, \
-            patch("pypowerwall.tesla_auth._build_auth_url", return_value=("https://a?x=1", "v", "s")), \
-            patch("pypowerwall.tesla_auth._refresh_access_token", return_value={}), \
-            patch("pypowerwall.tesla_auth._exchange_code", return_value={}), \
-            patch("pypowerwall.v1r_register.api_call", return_value=(200, {"response": []})):
-        tesla_cloud.start_login()
-        tesla_cloud.refresh_login("r")
-        tesla_cloud.exchange_code("c", "v")
-        tesla_cloud.energy_sites("t")
-    assert use.call_count == 4
+async def test_tesla_calls_use_the_library_client() -> None:
+    """Every call to Tesla goes through a client aiopytedapi builds with its
+    own settings (HTTP/2, TLS 1.2 at most), closed afterwards."""
+    clients = []
+    answer = {"access_token": "a", "refresh_token": "r", "response": []}
+
+    async def open_client(**kwargs):
+        assert kwargs == {}
+        clients.append(httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=answer))))
+        return clients[-1]
+
+    public_der = tesla_cloud.public_der_of(rsa.generate_private_key(public_exponent=65537, key_size=2048))
+    with patch("aiopytedapi.cloud.open_client", open_client):
+        await tesla_cloud.refresh_login("r")
+        await tesla_cloud.exchange_code("c", "v")
+        await tesla_cloud.energy_sites("t")
+        await tesla_cloud.register_key(42, "t", public_der)
+        await tesla_cloud.key_state(42, "t", public_der)
+    assert len(clients) == 5 and all(client.is_closed for client in clients)

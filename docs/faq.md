@@ -3,7 +3,7 @@
 ## Getting started
 
 **Do I need a Tesla account?**
-For the signed connection, you need **one** Tesla sign-in, once, to register the access key with your Powerwall: your Tesla account, a Teslemetry token or your own Tesla Fleet developer app ([which one](setup.md#which-connection-and-which-sign-in)). The Wi-Fi password connection needs none. After the key is registered, local control never uses the sign-in. Keeping it linked gives you a [cloud backup](cloud-backup.md) for when Home Assistant can't reach the gateway, and access to Storm Watch and the tariff. Or remove it at the end of setup: [local only](configuration.md#local-only).
+For the signed connection, you need **one** Tesla sign-in, once, to register the access key with your Powerwall: your Tesla account, a Teslemetry token or your own Tesla Fleet developer app ([which one](setup.md#which-connection-and-which-sign-in)). The Wi-Fi password connection needs none. [Cloud only](setup.md#d-cloud-only-no-local-connection) needs one and keeps it. After the key is registered, local control never uses the sign-in. Keeping it linked gives you a [cloud backup](cloud-backup.md) for when Home Assistant can't reach the gateway, and access to Storm Watch and the tariff. Or remove it at the end of setup: [local only](configuration.md#local-only).
 
 **Why can't the key be registered locally, with just the gateway password?**
 The Powerwall accepts a key sent over its own Wi-Fi, but in testing such a key never verified. Keys only verify when the registration comes through Tesla's cloud.
@@ -15,7 +15,13 @@ Usually not. When your router gives the gateway a new address, Home Assistant no
 Not with the recommended signed connection, which works over your normal home network. Only the Wi-Fi password connection needs Home Assistant on the Powerwall's own Wi-Fi.
 
 **Does this expose Home Assistant or my Powerwall to the internet?**
-No. Everything runs on your network. The Tesla sign-in that registers the key, and the cloud backup if you keep one, only make outgoing calls: to Tesla, or to Teslemetry with a Teslemetry sign-in.
+No. Everything runs on your network (a cloud-only entry reads from Tesla instead). The Tesla sign-in that registers the key, and the cloud backup if you keep one, only make outgoing calls: to Tesla, or to Teslemetry with a Teslemetry sign-in.
+
+**The gateway refuses its password, and I don't have a customer password. Can I still get local control?**
+Yes, with a **signed connection without the customer login**: tick the box on the gateway page and register or upload a key. You lose the gateway's energy counters, nothing else. See [Which password?](setup.md#which-password)
+
+**Home Assistant can't reach my Powerwall on the network. Can I still use it?**
+Yes, with [cloud only](setup.md#d-cloud-only-no-local-connection): power, battery level, grid status and the settings through a Tesla sign-in. A local connection can be added later.
 
 **Where's the gateway password?**
 On the QR sticker inside the Powerwall's cover. On a Powerwall 3 it's behind the front glass, lower left; that is the one to use also with a Backup Gateway 2, whose own password is refused. A Backup Gateway 1, or a gateway that no longer takes its default password, needs another one: see [Which password?](setup.md#which-password)
@@ -29,7 +35,7 @@ On the QR sticker inside the Powerwall's cover. On a Powerwall 3 it's behind the
 It compares the measured capacity with Tesla's rated 13.5 kWh per pack. New batteries have more capacity than rated.
 
 **Can I use the sensors in the Energy dashboard?**
-Yes: the lifetime energy sensors are made for it. See [Energy dashboard](energy-dashboard.md).
+Yes: the lifetime energy sensors are made for it. See [Energy dashboard](energy-dashboard.md). A signed connection without the customer login and a cloud-only entry don't have them; there, use Home Assistant's **Integral** helper on the power sensors.
 
 **How often does it update?**
 Every 30 seconds by default (10–300 s in the options). Power, battery level and grid status can be read as often as every 5 seconds with **Fast polling interval for power**. See [Data updates](how-it-works.md#data-updates).

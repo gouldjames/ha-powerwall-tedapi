@@ -102,6 +102,8 @@ It runs as a dispatch (above): the same 2-minute steps, **Dispatch active** and 
 - At `min_soc` or `max_soc`, or without a fresh local reading, the battery is held (0 W) and the freeze goes on; it doesn't end there.
 - It never turns **Grid charging** on.
 
+The **Freeze battery (charge only)** and **Freeze battery (discharge only)** [buttons](entities.md#buttons) start one with the defaults, for up to 24 hours.
+
 ```yaml
 # Cover the home from the battery for an hour, never charging it
 action: tesla_tedapi.freeze_battery
@@ -164,6 +166,8 @@ Start a backup event, the same command Storm Watch uses: the Powerwall charges t
 | `duration_minutes` | Yes | 1–2880 (48 hours). |
 | `config_entry_id` | No | Only with several Powerwalls. |
 
+The **Start max backup** [button](entities.md#buttons) starts one of 24 hours.
+
 ```yaml
 # Keep the battery full for 6 hours when a severe weather warning arrives
 action: tesla_tedapi.start_max_backup
@@ -220,6 +224,8 @@ data:
 ```
 
 **Response** (optional): `off_grid_run`, `off_grid_since`, `reconnect_at`, `reconnect_below`, `curtailment`, `grid_status`, and the gateway's `response`.
+
+The **Go off-grid** [button](entities.md#buttons) (disabled by default) starts a 60-minute run that reconnects at 30 % battery, or at the backup reserve if that's higher.
 
 ---
 
@@ -291,7 +297,7 @@ data:
 response_variable: result
 ```
 
-It's refused when there is nothing to import, or when the history was already imported.
+It's refused when there is nothing to import, when the history was already imported, or when the two *(net)* sensors don't exist (a signed connection without the customer login, or cloud only).
 
 See [Migrating](migration.md) for keeping the rest of your Energy dashboard history.
 
@@ -302,7 +308,7 @@ See [Migrating](migration.md) for keeping the rest of your Energy dashboard hist
 > [!CAUTION]
 > An installer may have set an import or export limit to meet your grid connection agreement (for example a network export limit). Don't raise or remove one unless you're allowed to. You change it at your own risk; check your agreement and your warranty first.
 
-Sets the limit the Powerwall keeps the whole site to (grid import or export, in kW), or removes it. Battery dispatches keep to these limits too. The **Site import limit** and **Site export limit** [sensors](entities.md#network-site-limits-and-keys) show the result. Returns the new limits (`import_limit_kw`, `export_limit_kw`; `null` for no limit).
+Sets the limit the Powerwall keeps the whole site to (grid import or export, in kW), or removes it. Battery dispatches keep to these limits too. The **Site import limit** and **Site export limit** [sensors](entities.md#network-site-limits-and-keys) show the result; number entities of the same names (disabled by default) set a limit without an action call. Returns the new limits (`import_limit_kw`, `export_limit_kw`; `null` for no limit).
 
 | Field | Required | |
 |---|---|---|
@@ -339,6 +345,7 @@ response_variable: limits
 Postpones the Powerwall's next battery calibration by `delay_hours` (1–168; the Tesla app offers 1 to 3 days on a Powerwall 3, and on a Powerwall 2 only 1 day for a calibration already running). A calibration can't be started this way, only postponed. See [Battery calibration](alerts.md#battery-calibration) for what a calibration does.
 
 - Returns the calibration delay status where the firmware reports it (also the **Calibration delays left** sensor).
+- The **Delay battery calibration** [button](entities.md#buttons) does the same for 24 hours.
 - Firmware that doesn't support the delay makes the action say so.
 - A Powerwall 3 on 26.34.3 accepts the delay but reports no status. That was tried with no calibration waiting, so whether a calibration then moves isn't confirmed.
 

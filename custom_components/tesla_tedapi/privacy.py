@@ -5,8 +5,7 @@ DIN (which holds its serial number), battery serials, MAC and IP addresses,
 energy site IDs, email addresses or tokens in a URL. Diagnostics are redacted
 separately (diagnostics.py); logs are often pasted into public issues, so
 warning and error texts go through scrub() before they're logged, and the
-libraries' own log messages (pypowerwall's include the gateway's address)
-pass through a filter that does the same.
+library's own log messages pass through a filter that does the same.
 """
 from __future__ import annotations
 
@@ -41,7 +40,7 @@ def scrub(value: Any) -> str:
 
 
 # The libraries whose own log messages are masked.
-_LIBRARIES = ("pypowerwall", "aiopytedapi")
+_LIBRARIES = ("aiopytedapi",)
 
 
 class _MaskFilter(logging.Filter):
@@ -62,8 +61,7 @@ _FILTER = _MaskFilter()
 
 def mask_library_logs() -> None:
     """Add the filter to every logger of the libraries, also those of modules
-    imported later (pypowerwall imports its signed client only when it
-    connects): a filter on a logger doesn't cover its children, so each
+    imported later: a filter on a logger doesn't cover its children, so each
     module's logger is made now. Reads the packages' folders: call it in the
     executor."""
     for library in _LIBRARIES:

@@ -191,3 +191,60 @@ async def test_two_powerwall_3s_are_told_apart(hass: HomeAssistant, fake_powerwa
     pw.vitals = lambda: {k: v for k, v in full().items() if not k.endswith(SERIAL) or not k.startswith("TEPOD--")}
     await _refresh(hass, entry)
     assert [p["name"] for p in coordinator.data["packs"].values()] == ["Powerwall 3 (2)"]
+
+
+def test_extract_pw2_heatsink_temperatures() -> None:
+    part = "3012170-05-C"
+    vitals = {
+        f"TEPOD--{part}--A": {},
+        f"TEPOD--{part}--B": {},
+        f"TEPINV--{part}--A": {"PINV_HeatsinkTemp": 58.9},
+        f"TEPINV--{part}--B": {"PINV_HeatsinkTemp": 0},
+        "TEPOD--1707000-11-J--C": {},
+        "TEPINV--1707000-11-J--C": {"PCH_heatsinkTemp": 45.5},
+    }
+    packs = _extract_packs(vitals)
+    assert packs["A"]["inverter_heatsink_temp"] == 58.9
+    assert packs["B"]["inverter_heatsink_temp"] == 0
+    assert packs["C"]["inverter_heatsink_temp"] is None
+    for value in (-20, -5.5, -0.1, 0, 58.9):
+        vitals[f"TEPINV--{part}--A"] = {"PINV_HeatsinkTemp": value}
+        assert _extract_packs(vitals)["A"]["inverter_heatsink_temp"] == value
+    for value in (None, True, "58.9", float("nan"), float("inf"), float("-inf")):
+        vitals[f"TEPINV--{part}--A"] = {"PINV_HeatsinkTemp": value}
+        assert _extract_packs(vitals)["A"]["inverter_heatsink_temp"] is None
+    del vitals[f"TEPINV--{part}--A"]
+    assert _extract_packs(vitals)["A"]["inverter_heatsink_temp"] is None
+
+
+async def test_pw2_heatsink_sensor_discovery(hass: HomeAssistant, fake_powerwall) -> None:
+    serial = "TG0TESTPW2001"
+    part = "3012170-05-C"
+    fake_powerwall.extra_packs = {f"TEPOD--{part}--{serial}": {
+        "POD_nom_full_pack_energy": 15000}}
+    entry = await _setup(hass, V1R)
+    key = f"pack_{serial}_heatsink_temperature"
+    assert _eid(hass, "sensor", key) is None
+    pw = local(fake_powerwall)
+    original = pw.vitals
+
+    def vitals():
+        return {**original(), f"TEPINV--{part}--{serial}": {"PINV_HeatsinkTemp": 58.9}}
+
+    pw.vitals = vitals
+    await _refresh(hass, entry)
+    state = _state(hass, key)
+    assert state is not None
+    assert float(state.state) == 58.9
+    assert state.attributes["device_class"] == "temperature"
+    assert state.attributes["state_class"] == "measurement"
+    for temperature in (-5.5, 0, 5.5, -0.1):
+        def reading(temperature=temperature):
+            return {**original(), f"TEPINV--{part}--{serial}": {"PINV_HeatsinkTemp": temperature}}
+
+        pw.vitals = reading
+        await _refresh(hass, entry)
+        assert float(_state(hass, key).state) == temperature
+    pw.vitals = original
+    await _refresh(hass, entry)
+    assert _state(hass, key).state in ("unknown", "unavailable")

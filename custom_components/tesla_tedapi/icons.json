@@ -53,6 +53,21 @@
       },
       "reconnect_grid": {
         "default": "mdi:transmission-tower-import"
+      },
+      "delay_calibration": {
+        "default": "mdi:battery-clock-outline"
+      },
+      "start_max_backup": {
+        "default": "mdi:shield-plus-outline"
+      },
+      "freeze_charge_only": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "freeze_discharge_only": {
+        "default": "mdi:battery-arrow-down-outline"
+      },
+      "go_off_grid": {
+        "default": "mdi:transmission-tower-off"
       }
     },
     "number": {
@@ -61,6 +76,12 @@
       },
       "off_grid_reserve": {
         "default": "mdi:car-electric-outline"
+      },
+      "site_import_limit": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "site_export_limit": {
+        "default": "mdi:transmission-tower-export"
       }
     },
     "select": {
@@ -147,6 +168,18 @@
       },
       "unit_pack_capacity": {
         "default": "mdi:battery-high"
+      },
+      "pack_readings": {
+        "default": "mdi:battery-check-outline",
+        "state": {
+          "not_read": "mdi:battery-off-outline"
+        }
+      },
+      "unit_pack_readings": {
+        "default": "mdi:battery-check-outline",
+        "state": {
+          "not_read": "mdi:battery-off-outline"
+        }
       },
       "alert_level": {
         "default": "mdi:shield-check-outline",

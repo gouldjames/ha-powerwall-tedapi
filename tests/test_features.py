@@ -128,7 +128,9 @@ async def test_cloud_checked_hourly(hass: HomeAssistant, fake_powerwall) -> None
     assert hass.states.get(health).attributes["cloud_last_ok"] is not None
     assert hass.states.get(health).state == "ok"
     calls = []
-    cloud(fake_powerwall).get_mode = lambda: calls.append(1) or "self_consumption"
+    client = cloud(fake_powerwall).client
+    site_info = client.get_site_config
+    client.get_site_config = lambda force=False: calls.append(1) or site_info()
     await _refresh(hass, entry)
     assert calls == []  # not again within the hour
 
@@ -136,7 +138,7 @@ async def test_cloud_checked_hourly(hass: HomeAssistant, fake_powerwall) -> None
     owner.check_at -= 3601
     owner.last_ok -= timedelta(hours=2)
     await _refresh(hass, entry)
-    assert calls == [1]
+    assert calls  # one fresh site_info read (the real client reuses it for all four settings)
 
 
 async def test_cloud_check_failure_degrades_health(hass: HomeAssistant, fake_powerwall) -> None:

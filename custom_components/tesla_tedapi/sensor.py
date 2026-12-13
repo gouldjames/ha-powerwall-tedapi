@@ -34,7 +34,7 @@ from . import phases
 from .alerts import LEVELS
 from .cloud import LIVE_READINGS, shown_grid_status
 from .const import CONNECTION_PATHS, DOMAIN, PATH_CLOUD, PATH_NONE
-from .coordinator import TedapiConfigEntry, TedapiCoordinator
+from .coordinator import ENERGY_COUNTERS, TedapiConfigEntry, TedapiCoordinator
 from .daily import day_start
 from .entity import AddConfigEntryEntitiesCallback, TedapiEntity, unit_device
 from .firmware import split_version
@@ -231,6 +231,21 @@ CLOUD_READING_SENSORS = frozenset({
     "battery_energy_remaining", "battery_full_capacity"})
 
 
+# Sensors made from the gateway's lifetime energy counters. The gateway gives
+# those only with the customer login: a signed connection without it (#23)
+# doesn't make them.
+COUNTER_SENSORS = frozenset({
+    *ENERGY_COUNTERS, *(f"{key}_today" for key in ENERGY_COUNTERS),
+    "battery_energy_charged_net", "battery_energy_discharged_net", "grid_counter_check", "own_use_energy",
+    "battery_round_trip_efficiency"})
+
+# The sensors of an entry without a local connection (cloud only): what the
+# cloud's live status gives, and the check of the cloud itself.
+CLOUD_ONLY_SENSORS = CLOUD_READING_SENSORS | {"grid_status", "setup_health"}
+# In cloud only, made once Tesla's live status has a value for them: for
+# some sites it gives no capacity figures at all.
+CLOUD_CAPACITY_SENSORS = frozenset({"battery_energy_remaining", "battery_full_capacity"})
+
 SENSORS: tuple[TedapiSensorEntityDescription, ...] = (
     # Power: battery + = discharging; grid + = importing
     _power("solar_power"),
@@ -310,7 +325,7 @@ SENSORS: tuple[TedapiSensorEntityDescription, ...] = (
         key="grid_counter_check",
         translation_key="grid_counter_check",
         device_class=SensorDeviceClass.ENUM,
-        options=["ok", "mismatch", "unknown"],
+        options=["ok", "mismatch", "collecting"],
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: (d.get("grid_check") or {}).get("state"),
         attrs_fn=lambda d: {k: v for k, v in (d.get("grid_check") or {}).items() if k != "state"},
@@ -324,6 +339,17 @@ SENSORS: tuple[TedapiSensorEntityDescription, ...] = (
     _energy_today("home_energy_consumed"),
     # Energy flows (attributed from the power readings)
     *(_flow(name) for name in FLOWS),
+    # What the Powerwall used itself: the home counter less the flows into
+    # the home (see flows.py). Derived, not measured.
+    TedapiSensorEntityDescription(
+        key="own_use_energy",
+        translation_key="own_use_energy",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+        value_fn=lambda d: d.get("own_use_kwh"),
+    ),
     # Capacity
     TedapiSensorEntityDescription(
         key="battery_full_capacity",
@@ -515,17 +541,17 @@ def _string(d: dict[str, Any], name: str) -> dict[str, Any]:
 
 _LOGGER = logging.getLogger(__name__)
 
-# An unused input reports a small standing voltage (15 V on a Powerwall 3) in
-# Pv_Standby, and now and then 1 W of noise; a connected string reads far more
-# in daylight.
-IN_USE_VOLTS = 60
+# An input is in use once it produces this much. An unused one reports a
+# standing voltage and now and then 1 W of noise, and its voltage and state
+# can move with the inverter (seen on a Powerwall 3 with nothing connected):
+# sensors made on those signs were removed again at the next start, by
+# _async_remove_unused_inputs, which goes by the power too.
 IN_USE_WATTS = 20
 STRING_KINDS = ("power", "voltage", "current")
 
 
 def _input_in_use(values: dict[str, Any]) -> bool:
-    return bool((values.get("power") or 0) >= IN_USE_WATTS or (values.get("voltage") or 0) >= IN_USE_VOLTS
-                or values.get("state") not in (None, "Pv_Standby", "PV_Standby"))
+    return (values.get("power") or 0) >= IN_USE_WATTS
 
 
 async def _async_remove_unused_inputs(hass: HomeAssistant, entry: TedapiConfigEntry, din: str) -> None:
@@ -823,8 +849,39 @@ def _pack(d: dict[str, Any], serial: str) -> dict[str, Any]:
     return (d.get("packs") or {}).get(serial) or {}
 
 
+def _pack_attrs(d: dict[str, Any], serial: str) -> dict[str, Any]:
+    """An expansion pack also names the Powerwall it is part of."""
+    pack = _pack(d, serial)
+    attrs = {"remaining_kwh": pack.get("remaining_kwh"), "part_number": pack.get("part_number"),
+             "serial": serial, "role": pack.get("role")}
+    if pack.get("powerwall"):
+        attrs["powerwall"] = _pack(d, pack["powerwall"]).get("name")
+    return attrs
+
+
+READ_STATES = {True: "read", False: "not_read"}
+
+
+def _follower_sensor(serial: str, name: str) -> TedapiSensorEntityDescription:
+    """Whether a follower Powerwall or its expansion pack is in the readings."""
+
+    def unit(d: dict[str, Any]) -> dict[str, Any]:
+        return (d.get("follower_units") or {}).get(serial) or {}
+
+    return TedapiSensorEntityDescription(
+        key=f"pack_{serial}_readings",
+        translation_key="pack_readings",
+        translation_placeholders={"pack": name},
+        device_class=SensorDeviceClass.ENUM,
+        options=list(READ_STATES.values()),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: READ_STATES.get(unit(d).get("read")),
+        attrs_fn=lambda d: {"role": unit(d).get("role"), "part_number": unit(d).get("part_number")},
+    )
+
+
 def _pack_wear_sensors(serial: str, name: str) -> list[TedapiSensorEntityDescription]:
-    """Powerwall 3 battery counters (pypowerwall 0.23+); not on every model."""
+    """Powerwall 3 battery counters; not on every model."""
     return [
         TedapiSensorEntityDescription(
             key=f"pack_{serial}_discharged",
@@ -881,11 +938,7 @@ def _pack_sensors(serial: str, name: str) -> list[TedapiSensorEntityDescription]
             state_class=SensorStateClass.MEASUREMENT,
             entity_category=EntityCategory.DIAGNOSTIC,
             value_fn=lambda d, sn=serial: _pack(d, sn).get("full_kwh"),
-            attrs_fn=lambda d, sn=serial: {
-                "remaining_kwh": _pack(d, sn).get("remaining_kwh"),
-                "part_number": _pack(d, sn).get("part_number"),
-                "serial": sn,
-            },
+            attrs_fn=lambda d, sn=serial: _pack_attrs(d, sn),
         ),
         TedapiSensorEntityDescription(
             key=f"pack_{serial}_temperature",
@@ -903,6 +956,51 @@ def _pack_sensors(serial: str, name: str) -> list[TedapiSensorEntityDescription]
                 "serial": sn,
             },
         ),
+    ]
+
+
+def _pack_heatsink_sensor(serial: str, name: str) -> TedapiSensorEntityDescription:
+    return TedapiSensorEntityDescription(
+        key=f"pack_{serial}_heatsink_temperature",
+        translation_key="pack_heatsink_temperature",
+        translation_placeholders={"pack": name},
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d, sn=serial: _pack(d, sn).get("inverter_heatsink_temp"),
+    )
+
+
+def _pack_electrical_sensors(serial: str, name: str) -> list[TedapiSensorEntityDescription]:
+    """Individual Powerwall 2 electrical measurements."""
+    power = (SensorDeviceClass.POWER, UnitOfPower.WATT)
+    voltage = (SensorDeviceClass.VOLTAGE, UnitOfElectricPotential.VOLT)
+    fields = {
+        "inverter_power": power,
+        "inverter_charge_power": power,
+        "inverter_discharge_power": power,
+        "inverter_voltage_l1": voltage,
+        "inverter_voltage_l2": voltage,
+        "inverter_voltage": voltage,
+        "inverter_frequency": (SensorDeviceClass.FREQUENCY, UnitOfFrequency.HERTZ),
+        "inverter_nominal_power": power,
+        "available_charge_power": power,
+        "available_discharge_power": power,
+        "power_limiter": (None, None),
+    }
+    return [
+        TedapiSensorEntityDescription(
+            key=f"pack_{serial}_{field}",
+            translation_key=f"pack_{field}",
+            translation_placeholders={"pack": name},
+            device_class=device_class,
+            native_unit_of_measurement=unit,
+            state_class=SensorStateClass.MEASUREMENT if unit else None,
+            entity_category=EntityCategory.DIAGNOSTIC,
+            value_fn=lambda d, sn=serial, f=field: _pack(d, sn).get(f),
+        )
+        for field, (device_class, unit) in fields.items()
     ]
 
 
@@ -933,10 +1031,15 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data.coordinator
-    async_add_entities(TedapiSensor(coordinator, d) for d in SENSORS)
-    async_add_entities([ConnectionPathSensor(coordinator)])
-    if coordinator.din:
-        await _async_remove_unused_inputs(hass, entry, coordinator.din)
+    if coordinator.cloud_only:
+        async_add_entities(TedapiSensor(coordinator, d) for d in SENSORS
+                           if d.key in CLOUD_ONLY_SENSORS - CLOUD_CAPACITY_SENSORS)
+    else:
+        async_add_entities(TedapiSensor(coordinator, d) for d in SENSORS
+                           if coordinator.counters_supported or d.key not in COUNTER_SENSORS)
+        async_add_entities([ConnectionPathSensor(coordinator)])
+        if coordinator.din:
+            await _async_remove_unused_inputs(hass, entry, coordinator.din)
     registry = er.async_get(hass)
 
     # Solar inputs, inverter fans and battery packs come from the readings: add
@@ -964,6 +1067,13 @@ async def async_setup_entry(
     @callback
     def add_new() -> None:
         data = coordinator.data or {}
+        if coordinator.cloud_only:
+            # With a value now, or set up before (kept over a reading without one).
+            capacity = [d for d in SENSORS if d.key in CLOUD_CAPACITY_SENSORS and d.key not in known
+                        and (d.value_fn(data) is not None or _registered(d.key))]
+            known.update(d.key for d in capacity)
+            async_add_entities(TedapiSensor(coordinator, d) for d in capacity)
+            return
         if not data.get("local_ok"):
             return
         new: list[TedapiSensorEntityDescription] = []
@@ -1023,10 +1133,23 @@ async def async_setup_entry(
             if f"fan_{name}" not in known:
                 known.add(f"fan_{name}")
                 new += of_unit([_fan_sensor(name)], serials.get(f"fan_{name}"), f"fan_{name}")
+        for serial, unit in (data.get("follower_units") or {}).items():
+            if f"pack_{serial}_readings" not in known:
+                known.add(f"pack_{serial}_readings")
+                new += of_unit([_follower_sensor(serial, unit["name"])], serial)
         for serial, pack in (data.get("packs") or {}).items():
             if f"pack_{serial}" not in known:
                 known.add(f"pack_{serial}")
                 new += of_unit(_pack_sensors(serial, pack["name"]), serial)
+            key = f"pack_{serial}_heatsink_temperature"
+            if key not in known and (pack.get("inverter_heatsink_temp") is not None or _registered(key)):
+                known.add(key)
+                new += of_unit([_pack_heatsink_sensor(serial, pack["name"])], serial)
+            for description in _pack_electrical_sensors(serial, pack["name"]):
+                field = description.key.removeprefix(f"pack_{serial}_")
+                if description.key not in known and (pack.get(field) is not None or _registered(description.key)):
+                    known.add(description.key)
+                    new += of_unit([description], serial)
             if f"pack_{serial}_wear" not in known and pack.get("discharged_kwh") is not None:
                 known.add(f"pack_{serial}_wear")
                 new += of_unit(_pack_wear_sensors(serial, pack["name"]), serial)
@@ -1069,10 +1192,11 @@ class TedapiSensor(TedapiEntity, SensorEntity):
     # of the recorder so they don't fill the database.
     _unrecorded_attributes = frozenset({
         # pack capacity / temperature
-        "remaining_kwh", "temp_min", "shunt_temp", "part_number", "serial",
+        "remaining_kwh", "temp_min", "shunt_temp", "part_number", "serial", "role", "powerwall",
         # grid counter check
         "counter_import_kwh", "counter_export_kwh", "power_import_kwh", "power_export_kwh",
         "import_difference_pct", "export_difference_pct", "covered_minutes", "gaps",
+        "net_difference_kwh", "cross_phase_kwh",
         # setup health
         "checks", "cloud_backends", "cloud_token_expires", "cloud_last_ok", "wifi_fallback", "cloud_linked",
         "wifi_fallback_reachable", "read_times",

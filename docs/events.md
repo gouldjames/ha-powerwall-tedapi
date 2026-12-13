@@ -10,6 +10,8 @@ The integration fires these events on Home Assistant's event bus. Use them as au
 | [`tesla_tedapi_firmware_updated`](#tesla_tedapi_firmware_updated) | The gateway reports a new firmware version. |
 | [Alert event entity](#alert-event-entity) | The Powerwall raises or clears an alert. |
 
+They all come from the local connection: a [cloud-only](setup.md#d-cloud-only-no-local-connection) entry fires none of them and has no alert event entity.
+
 To see events as they happen: **Developer tools → Events → Listen to events**, and enter the event type.
 
 ---

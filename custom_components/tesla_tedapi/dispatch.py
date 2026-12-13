@@ -46,16 +46,16 @@ from .const import (
     EVENT_DISPATCH_ENDED,
     FREEZE_STEP_WATTS,
 )
-from .coordinator import TedapiCoordinator
+from .coordinator import NOT_GRANTED_KEY, TedapiCoordinator
 from .privacy import scrub
 
 _LOGGER = logging.getLogger(__name__)
-# pypowerwall (0.22.2+) logs a warning for every accepted dispatch command.
-PYPOWERWALL_DISPATCH_LOGGER = "pypowerwall.tedapi.tedapi_v1r"
+# aiopytedapi logs a warning for every accepted dispatch command.
+LIBRARY_DISPATCH_LOGGER = "aiopytedapi.client"
 
 
 class RepeatDispatchFilter(logging.Filter):
-    """Drops pypowerwall's per-command warning. A session renews its command
+    """Drops the library's per-command warning. A session renews its command
     every 30 seconds, and its start is logged here with the same warning."""
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -63,7 +63,7 @@ class RepeatDispatchFilter(logging.Filter):
 
 
 def quiet_dispatch_repeats() -> None:
-    logger = logging.getLogger(PYPOWERWALL_DISPATCH_LOGGER)
+    logger = logging.getLogger(LIBRARY_DISPATCH_LOGGER)
     if not any(isinstance(f, RepeatDispatchFilter) for f in logger.filters):
         logger.addFilter(RepeatDispatchFilter())
 
@@ -297,7 +297,15 @@ class DispatchSession:
         had_session = self.state is not None
         self._end(reason)
         async with self._send_lock:
-            result = await self.coordinator.async_send_resume()
+            try:
+                result = await self.coordinator.async_send_resume()
+            except HomeAssistantError as err:
+                if had_session or err.translation_key != NOT_GRANTED_KEY:
+                    raise
+                # Firmware that refuses the resume refuses every dispatch too
+                # (#52): nothing of ours runs, so there's nothing to hand back.
+                _LOGGER.info("Battery resume refused by the firmware; no dispatch of ours is running")
+                result = {"resume_battery_operation": False, "not_granted": True}
         if had_session:
             _LOGGER.info("Battery dispatch ended (%s)", reason)
         self.hass.async_create_task(self.coordinator.async_request_refresh())

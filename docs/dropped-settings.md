@@ -15,7 +15,7 @@ It reads the gateway's own settings on every poll. When a value you set (or the 
 - Over a signed connection, the value is **written back**, at most every 2 minutes per setting. Each restore is logged at info level; only a failed restore is a warning.
 - `restored_count` and `last_restored` record it.
 
-A value that is the same as Tesla's default is left alone, and nothing is written over a Wi-Fi password connection.
+A value that is the same as Tesla's default is left alone, and nothing is written over a Wi-Fi password connection or for a cloud-only entry.
 
 ## Attributes
 
@@ -24,7 +24,7 @@ On **Grid export mode** and **Grid charging**:
 | Attribute | |
 |---|---|
 | `missing_on_powerwall` | `true` while the gateway's own config is missing the setting (and it couldn't be written back yet). |
-| `restored_count` | How many times it was written back since Home Assistant started. |
+| `restored_count` | How many times it was written back since the integration last loaded. |
 | `last_restored` | When it was last written back. |
 
 ## Turning it off

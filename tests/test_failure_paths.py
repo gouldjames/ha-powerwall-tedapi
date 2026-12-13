@@ -198,7 +198,7 @@ class _DropsDuringACommand:
     """The gateway client as a command sees it while a poll fails: once the
     command has checked the connection, the coordinator's own reference is gone."""
 
-    def __init__(self, coordinator, pw: FakePowerwall) -> None:
+    def __init__(self, coordinator, pw) -> None:
         self._coordinator, self._pw = coordinator, pw
 
     @property
@@ -226,7 +226,7 @@ async def test_command_survives_a_poll_that_drops_the_connection(
     entry = await _setup(hass, V1R)
     coordinator = entry.runtime_data.coordinator
     pw = local(fake_powerwall)
-    coordinator._pw = _DropsDuringACommand(coordinator, pw)
+    coordinator._pw = _DropsDuringACommand(coordinator, coordinator._pw)
     await hass.async_add_executor_job(getattr(coordinator, method), *args)
     assert coordinator._pw is None
     assert sent(pw)

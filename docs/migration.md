@@ -17,7 +17,7 @@ Most people arrive here from another way of connecting a Powerwall to Home Assis
 | **Tesla Fleet** / **Teslemetry** | **Yes, keep it.** | Its battery history can be [imported](actions.md#tesla_tedapiimport_battery_history), and it covers your Tesla vehicles. The same developer app or Teslemetry plan can give this integration its own [cloud backup](cloud-backup.md) sign-in. |
 | **Tesla Powerwall** (core, `powerwall`) | Optional. | If it still works for you, it can run alongside. If it stopped working (common on Powerwall 3, which doesn't offer the old local API on the home network), remove it after you've kept its history (below). |
 | **Tesla Custom** (`alandtse/tesla`) | Optional. | It's cloud only. Don't share a refresh token between it and this integration: [each needs its own](setup.md#refresh-token-easiest). |
-| **ha-pypowerwall** (custom, `pypowerwall`) and other custom integrations that install pypowerwall | **No, remove it.** | Home Assistant runs one pypowerwall for all integrations. One that pins another version (ha-pypowerwall pins an older one) replaces the version this integration needs; setup then stops with a message that says so. Delete it (disabling isn't enough) and restart Home Assistant. A proxy in its own app or container isn't affected. |
+| **ha-pypowerwall** (custom, `pypowerwall`) and other custom integrations that install pypowerwall | Optional. | Since 2.10.0 this integration no longer uses pypowerwall, so the two don't get in each other's way. Two clients polling the same gateway is more load on it. |
 | **pypowerwall proxy / Powerwall-Dashboard** | Optional. | See [below](#from-a-pypowerwall-proxy-or-powerwall-dashboard). |
 
 **Let one place make changes.** Reading from several integrations is fine. But if two of them (or an automation in each) change the operation mode, reserve or grid charging, they will fight. Move your automations to this integration and leave the others read-only.
@@ -72,7 +72,7 @@ You probably want to keep these.
 
 ## From a pypowerwall proxy or Powerwall-Dashboard
 
-This integration runs pypowerwall inside Home Assistant, so you don't need a proxy for Home Assistant any more.
+This integration talks to the gateway itself, so you don't need a proxy for Home Assistant any more.
 
 - **Can I keep Powerwall-Dashboard?** Yes, for its own graphs. Two clients polling the same gateway is more load on it; if you see readings drop out, lower one of them (this integration's **Polling interval** is 10–300 s).
 - **Can I reuse the proxy's key?** Yes: if you registered a key with `python -m pypowerwall register`, upload its `tedapi_rsa_private.pem` with [path B](setup.md#b-upload-a-key-that-is-already-registered). Both can then use the same key.

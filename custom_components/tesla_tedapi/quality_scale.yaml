@@ -7,13 +7,10 @@ rules:
   config-flow: done
   config-flow-test-coverage: done
   dependency-transparency:
-    status: todo
+    status: done
     comment: >-
-      pypowerwall is MIT-licensed, tagged on GitHub and on PyPI, but its PyPI
-      releases are not built and uploaded by a public CI pipeline (no Trusted
-      Publishing provenance). Upstream issue; nothing to change here.
-      aiopytedapi (network status, site limits, calibration delay, registered
-      keys) is MIT-licensed and published from public CI with Trusted Publishing.
+      aiopytedapi, the only library, is MIT-licensed and published from public
+      CI with Trusted Publishing.
   docs-actions: done
   docs-conditions:
     status: exempt
@@ -76,14 +73,17 @@ rules:
   async-dependency:
     status: todo
     comment: >-
-      pypowerwall is synchronous; its calls run in the executor. aiopytedapi
-      (network status, site limits, calibration delay, registered keys) is async.
+      aiopytedapi is async, but only the network status, site limits,
+      calibration delay and registered keys are awaited directly. Polling,
+      settings and commands still run in the executor and wait there for the
+      library's calls on the event loop.
   inject-websession:
     status: todo
     comment: >-
-      pypowerwall uses requests and its own sessions, so Home Assistant's
-      aiohttp session can't be passed in. aiopytedapi uses Home Assistant's
-      session (async_get_clientsession).
+      aiopytedapi uses Home Assistant's session (async_get_clientsession) for
+      the gateway. Its client for Tesla's servers is its own (HTTP/2 and TLS
+      1.2 at most, which Tesla needs), and the gateway's customer login check
+      and the cloud reachability check still use blocking requests.
   strict-typing:
     status: todo
     comment: Not checked with mypy --strict yet, and there is no py.typed.

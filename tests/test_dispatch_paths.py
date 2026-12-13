@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest.mock import patch
 
+from aiopytedapi import GatewayRejectedError
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
@@ -21,11 +22,14 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.tesla_tedapi import async_remove_config_entry_device
 from custom_components.tesla_tedapi.const import DOMAIN, EVENT_DISPATCH_ENDED
+from custom_components.tesla_tedapi.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import DIN, FakePowerwall, local
 from .test_storm import V1R, _refresh, _setup
 
 COORDINATOR = "custom_components.tesla_tedapi.coordinator.TedapiCoordinator"
+# Powerwall 3 firmware 27.2.0 to a local key (#52).
+NOT_GRANTED = GatewayRejectedError(7, "authorized client: operation 1770 not granted")
 
 
 async def _tick(hass: HomeAssistant, seconds: int) -> None:
@@ -48,6 +52,98 @@ async def test_refused_dispatch_raises(hass: HomeAssistant, fake_powerwall) -> N
             pytest.raises(HomeAssistantError) as err:
         await _dispatch(hass)
     assert err.value.translation_key == "dispatch_invalid"
+
+
+async def test_firmware_that_refuses_battery_commands(hass: HomeAssistant, fake_powerwall, caplog) -> None:
+    """Firmware that won't take battery commands from this key (#52): the
+    error says so, a repair stays until a command is accepted or the firmware
+    changes, and a resume with nothing of ours running isn't an error."""
+    entry = await _setup(hass, V1R)
+    pw = local(fake_powerwall)
+    issues = ir.async_get(hass)
+    issue_id = f"battery_commands_not_granted_{entry.entry_id}"
+    with patch.object(pw, "dispatch_battery_power", side_effect=NOT_GRANTED), \
+            pytest.raises(HomeAssistantError) as err:
+        await _dispatch(hass)
+    assert err.value.translation_key == "battery_commands_not_granted"
+    assert err.value.translation_placeholders["reason"] == "authorized client: operation 1770 not granted"
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+    assert ("firmware 26.34.1 refuses battery dispatch from this key (authorized client: operation 1770 "
+            "not granted)") in caplog.text
+
+    with patch.object(pw, "resume_battery_operation", side_effect=NOT_GRANTED):
+        response = await hass.services.async_call(DOMAIN, "resume_battery_operation", {},
+                                                  blocking=True, return_response=True)
+    assert response == {"response": {"resume_battery_operation": False, "not_granted": True}}
+
+    await _dispatch(hass)
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    # With a session of ours running, a refused resume is an error.
+    with patch.object(pw, "resume_battery_operation", side_effect=NOT_GRANTED), \
+            pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(DOMAIN, "resume_battery_operation", {}, blocking=True)
+    assert err.value.translation_key == "battery_commands_not_granted"
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+
+    # Another refusal (not permission) keeps its own error.
+    with patch.object(pw, "dispatch_battery_power", side_effect=GatewayRejectedError(3, "bad power")), \
+            pytest.raises(HomeAssistantError) as err:
+        await _dispatch(hass)
+    assert err.value.translation_key == "dispatch_refused_reason"
+
+    # A firmware update clears the repair: the next command checks again.
+    pw.version = lambda: "27.4.0 0a1b2c3d"
+    await _refresh(hass, entry)
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_diagnostics_list_the_gateways_answer_to_each_command(hass: HomeAssistant, fake_powerwall,
+                                                                    caplog) -> None:
+    """One diagnostics download shows which commands the firmware takes from
+    this key (#52): accepted, refused by the gateway (its code and reason) or
+    failed, per kind of command, with the firmware at the time."""
+    entry = await _setup(hass, V1R)
+    pw = local(fake_powerwall)
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.command_results == {}
+
+    await _dispatch(hass)
+    with patch.object(pw, "dispatch_battery_power", side_effect=NOT_GRANTED), pytest.raises(HomeAssistantError):
+        await _dispatch(hass)
+    with patch.object(pw, "resume_battery_operation", side_effect=ConnectionError("no answer")), \
+            pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "resume_battery_operation", {}, blocking=True)
+    await hass.services.async_call(DOMAIN, "resume_battery_operation", {}, blocking=True)
+    await hass.services.async_call(DOMAIN, "start_max_backup", {"duration_minutes": 30}, blocking=True)
+    with patch.object(pw, "cancel_max_backup", side_effect=GatewayRejectedError(12, "not implemented")), \
+            pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "cancel_max_backup", {}, blocking=True)
+    assert "Max backup: the Powerwall refused the command (error 12: not implemented)" in caplog.text
+    await coordinator.async_set_reserve(30)
+    with patch.object(pw, "set_mode", return_value=False), pytest.raises(HomeAssistantError):
+        await coordinator.async_set_mode("backup")
+    with patch.object(pw, "set_grid_charging", side_effect=NOT_GRANTED), pytest.raises(HomeAssistantError):
+        await coordinator.async_set_grid_charging(True)
+    with patch.object(pw, "go_off_grid", return_value=None), pytest.raises(HomeAssistantError):
+        await coordinator.async_send_island(True)
+    await coordinator.async_send_island(False)
+
+    results = (await async_get_config_entry_diagnostics(hass, entry))["gateway_commands"]
+    assert {kind: (r["accepted"], r["not_accepted"]) for kind, r in results.items()} == {
+        "dispatch": (1, 1), "resume": (1, 1), "max_backup_start": (1, 0), "max_backup_cancel": (0, 1),
+        "reserve": (1, 0), "operation_mode": (0, 1), "grid_charging": (0, 1), "go_off_grid": (0, 1),
+        "reconnect_grid": (1, 0)}
+    refused = results["dispatch"]["last_not_accepted"]
+    assert refused == {"at": refused["at"], "firmware": "26.34.1", "result": "refused", "code": 7,
+                       "reason": "authorized client: operation 1770 not granted"}
+    assert results["dispatch"]["last_accepted"]["firmware"] == "26.34.1"
+    assert results["resume"]["last_not_accepted"]["reason"] == "ConnectionError: no answer"
+    assert results["resume"]["last_not_accepted"]["result"] == "failed"
+    assert results["max_backup_cancel"]["last_not_accepted"]["code"] == 12
+    assert results["operation_mode"]["last_not_accepted"] == {
+        "at": results["operation_mode"]["last_not_accepted"]["at"], "firmware": "26.34.1", "result": "failed",
+        "reason": None}
+    assert results["grid_charging"]["last_not_accepted"]["code"] == 7
 
 
 async def test_renewal_failures_end_the_session(hass: HomeAssistant, fake_powerwall) -> None:
@@ -266,29 +362,29 @@ async def test_refresh_keeps_a_session(hass: HomeAssistant, fake_powerwall) -> N
 
 
 async def test_one_warning_per_session(hass: HomeAssistant, fake_powerwall, caplog) -> None:
-    """The session start carries the warranty warning; pypowerwall's warning
+    """The session start carries the warranty warning; the library's warning
     for each accepted command (every renewal) is dropped."""
     import logging  # noqa: PLC0415
 
     from custom_components.tesla_tedapi.dispatch import (  # noqa: PLC0415
-        PYPOWERWALL_DISPATCH_LOGGER,
+        LIBRARY_DISPATCH_LOGGER,
         RepeatDispatchFilter,
         quiet_dispatch_repeats,
     )
 
     await _setup(hass, V1R)
     quiet_dispatch_repeats()  # twice: still one filter
-    pp_logger = logging.getLogger(PYPOWERWALL_DISPATCH_LOGGER)
+    pp_logger = logging.getLogger(LIBRARY_DISPATCH_LOGGER)
     assert sum(isinstance(f, RepeatDispatchFilter) for f in pp_logger.filters) == 1
 
     with caplog.at_level(logging.WARNING):
         await _dispatch(hass)
-        pp_logger.warning("Battery dispatch accepted: %s %g W for %d s. use at your own risk.", "discharge", 1000, 300)
-        pp_logger.warning("Something else from pypowerwall")
+        pp_logger.warning("Battery dispatch accepted: %s %g W for %d s. A dispatch ...", "discharge", 1000, 300)
+        pp_logger.warning("Something else from the library")
     texts = [r.getMessage() for r in caplog.records]
     assert sum("may affect the Powerwall warranty" in t for t in texts) == 1
     assert not any(t.startswith("Battery dispatch accepted") for t in texts)
-    assert "Something else from pypowerwall" in texts
+    assert "Something else from the library" in texts
 
 
 async def test_charge_with_grid_charging_off_warns(hass: HomeAssistant, fake_powerwall, caplog) -> None:

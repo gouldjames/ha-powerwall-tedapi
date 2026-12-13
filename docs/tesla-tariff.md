@@ -55,7 +55,7 @@ The response has `backend` and `tariff`, Tesla's raw tariff in its **read** form
 ## Writing: `set_tariff`
 
 > [!IMPORTANT]
-> Writes use a **different format** from what `get_tariff` returns. `tou_settings` must be an object with only `tariff_content_v2`. A payload in the read format is refused with a message saying so.
+> Writes use a **different format** from what `get_tariff` returns. `tou_settings` must be an object with only `tariff_content_v2`. A payload in the read format is refused with a message saying so, also when it's placed inside `tariff_content_v2` as it is: Tesla answers that with *Unable to read tou settings payload*.
 
 ### The write format
 
@@ -110,7 +110,7 @@ How the fields work:
 |---|---|
 | `would_send` | The payload. |
 | `backend` | The backup it would go through. |
-| `warnings` | What Tesla would change or leave unpriced: negative rates (Tesla stores 0), sell rates above the buy rate (Tesla raises the buy rate to match), times of the week in no period (or in two), days of the year in no season (or in two), seasons without months, prices without a period and periods without a buy price, and a missing `sell_tariff`. |
+| `warnings` | What Tesla would change or leave unpriced: negative rates (Tesla stores 0), sell rates above the buy rate (Tesla raises the buy rate to match), times of the week in no period (or in two), days of the year in no season (or in two), seasons without months, prices without a period and periods without a buy price, a missing `sell_tariff`, and `demand_charges` copied from `get_tariff` (a write doesn't need them). |
 | `unchanged` | Whether these rates, at these times, are the ones last sent or the ones Tesla already shows. |
 
 ```yaml

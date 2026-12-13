@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
-from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady, ServiceValidationError
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.device_registry import DeviceEntry
@@ -16,7 +16,6 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 import voluptuous as vol
 
-from . import client
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
     ATTR_CONFIRM,
@@ -73,6 +72,7 @@ from .const import (
     SERVICE_SET_SITE_LIMIT,
     SERVICE_SET_TARIFF,
     SERVICE_START_MAX_BACKUP,
+    SITE_LIMIT_MAX_KW,
     TARIFF_READ_BACK_MODES,
 )
 from .coordinator import TedapiConfigEntry, TedapiCoordinator, TedapiRuntimeData
@@ -164,7 +164,7 @@ SET_SITE_LIMIT_SCHEMA = vol.Schema({
     vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     vol.Required(ATTR_DIRECTION): vol.In(("import", "export")),
     # Left out: no limit.
-    vol.Optional(ATTR_LIMIT_KW): vol.All(vol.Coerce(float), vol.Range(min=0, max=10000)),
+    vol.Optional(ATTR_LIMIT_KW): vol.All(vol.Coerce(float), vol.Range(min=0, max=SITE_LIMIT_MAX_KW)),
     vol.Required(ATTR_CONFIRM): cv.boolean,
 })
 DELAY_CALIBRATION_SCHEMA = vol.Schema({
@@ -375,15 +375,6 @@ async def async_migrate_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> 
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> bool:
-    try:
-        await hass.async_add_executor_job(client.ensure_supported)
-    except client.ClientTooOld as err:
-        # Not ConfigEntryNotReady: retrying can't help, only a restart
-        # without the integration that loaded the older pypowerwall.
-        _LOGGER.error("%s. Another integration loaded it; remove that one and restart Home Assistant", scrub(err))
-        raise ConfigEntryError(
-            translation_domain=DOMAIN, translation_key="pypowerwall_too_old",
-            translation_placeholders={"found": err.found, "required": client.required()}) from err
     await hass.async_add_executor_job(mask_library_logs)
     coordinator = TedapiCoordinator(hass, entry)
     await coordinator.async_load_state()
@@ -559,6 +550,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: TedapiConfigEntry) -> b
         entry.runtime_data.off_grid.async_shutdown()
     entry.runtime_data.coordinator.async_clear_issues()
     await entry.runtime_data.coordinator.async_save_state()
+    # The Owner API backup's connection to Tesla is this entry's own.
+    for backend in entry.runtime_data.coordinator.backends:
+        backend.drop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 

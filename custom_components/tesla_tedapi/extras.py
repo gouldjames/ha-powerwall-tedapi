@@ -2,9 +2,10 @@
 status, the site's import and export limits, the battery calibration delay and
 the keys registered with the gateway.
 
-pypowerwall still does the polling, the settings and the dispatch. These
-features come from aiopytedapi, an async client on Home Assistant's own
-aiohttp session, so nothing here blocks the event loop.
+The polling, the settings and the dispatch go through aiopytedapi too, from
+the coordinator's worker threads (client.py). These features are awaited
+directly: an async client on Home Assistant's own aiohttp session, so
+nothing here blocks the event loop.
 
 Reads run every EXTRAS_SECONDS, apart from the main poll, and a failed read
 keeps the last values. Commands need the signed (v1r) connection.
@@ -71,8 +72,9 @@ def network_values(status: Any) -> dict[str, Any]:
 
 def keys_values(clients: Any, current_key: bytes | None) -> dict[str, Any]:
     """The registered keys: how many in each state, the state of the key this
-    integration signs with, and each key's short fingerprint, type and state.
-    Descriptions and public keys are left out."""
+    integration signs with, and each key's short fingerprint, type, roles and
+    state (the roles say what a key may do). Descriptions and public keys are
+    left out."""
     keys = []
     states: dict[str, int] = {}
     this_key: str | None = None
@@ -85,6 +87,7 @@ def keys_values(clients: Any, current_key: bytes | None) -> dict[str, Any]:
         keys.append({
             "fingerprint": client.fingerprint[:FINGERPRINT_CHARS],
             "type": client.type.removeprefix("AUTHORIZED_CLIENT_TYPE_").lower(),
+            "roles": [role.removeprefix("AUTHORIZATION_ROLE_").lower() for role in client.roles],
             "state": state,
             "added": client.added_time.isoformat() if client.added_time else None,
             "this_key": mine,
@@ -97,7 +100,7 @@ class GatewayExtras:
 
     def __init__(self, hass: HomeAssistant, *, mode: str, host: str, gw_pwd: str, rsa_key_path: str,
                  full_login: bool = False, wifi_host: str = "", din: str | None = None,
-                 customer_pwd: str = "") -> None:
+                 customer_pwd: str = "", customer_login: bool = True) -> None:
         self.hass = hass
         self.signed_supported = mode == MODE_V1R
         self._host = host
@@ -105,6 +108,7 @@ class GatewayExtras:
         self._rsa_key_path = rsa_key_path
         self._full_login = full_login
         self._customer_pwd = customer_pwd
+        self._customer_login = customer_login
         self._din = din
         # The Gateway Wi-Fi (password) connection: the gateway itself in
         # Wi-Fi mode, else the Wi-Fi fallback or a gateway reached on its
@@ -151,7 +155,8 @@ class GatewayExtras:
                 _LOGGER.warning("The signing key can't be read (%s): network status, registered keys "
                                 "and site limits can't use the signed connection", scrub(err))
                 return None
-            password = self._customer_pwd or (
+            # Without the customer login: the key and the DIN alone.
+            password = None if not self._customer_login else self._customer_pwd or (
                 gateway.customer_password(self._gw_pwd, self._full_login) if self._gw_pwd else None)
             self._signed = TedapiClient.signed(async_get_clientsession(self.hass), self._host, key,
                                                password=password, din=self._din)

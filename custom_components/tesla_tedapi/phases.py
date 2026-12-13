@@ -68,6 +68,12 @@ def voltage_in_use(value: Any) -> bool:
     return _number(value) and abs(value) >= IN_USE_VOLTS
 
 
+def grid_phases(found: dict[str, Any] | None) -> int:
+    """How many grid phases carry voltage, from extract()'s result."""
+    volts = (found or {}).get("grid_voltage") or {}
+    return sum(1 for value in volts.values() if voltage_in_use(value))
+
+
 def ct_in_use(values: dict[str, Any]) -> bool:
     """Whether a current transformer measures anything now."""
     current, power = values.get("current"), values.get("power")

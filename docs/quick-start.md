@@ -29,9 +29,9 @@ Go to **Settings → Devices & services**. If Home Assistant has already found t
 
 [![Add integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=tesla_tedapi)
 
-1. **Find the gateway.** Choose **Search my network** (about 20 seconds) and pick your Powerwall, or **Enter the gateway address** yourself. Your router usually lists it as `teslapw_…`.
+1. **Find the gateway.** Choose **Search my network** (about 20 seconds) and pick your Powerwall, or **Enter the gateway address** yourself. Your router usually lists it as `teslapw_…`. (If Home Assistant has no way to reach the Powerwall, choose **Cloud only** instead: see [Setup](setup.md#d-cloud-only-no-local-connection).)
 2. **Enter the gateway password** from the QR sticker. It's checked straight away.
-3. Leave **Wi-Fi fallback address** empty unless Home Assistant can also reach the Powerwall's own Wi-Fi.
+3. Leave **Wi-Fi fallback address** empty unless Home Assistant can also reach the Powerwall's own Wi-Fi, and leave **Signed connection without the customer login** unticked.
 
 <img src="images/setup-03-gateway.png" alt="Gateway address and password" width="560">
 
@@ -76,7 +76,7 @@ That's it. You now have a **Powerwall TEDAPI** device with its sensors and contr
 | Message | What to do |
 |---|---|
 | *The gateway refused this password* | Use the whole password from the QR sticker, in upper case. With a Powerwall 3, the sticker inside the Powerwall 3, also when it has a Backup Gateway 2. More cases in [Which password?](setup.md#which-password) |
-| *The gateway no longer takes its default password* | Some gateways need a customer password of your own since firmware 24.36: set one in the Tesla One app, or ask your installer to, and enter it under **Customer password**. See [Troubleshooting](troubleshooting.md#setup). |
+| *The gateway no longer takes its default password* | Some gateways need a customer password of your own since firmware 24.36: set one in the Tesla One app, or ask your installer to, and enter it under **Customer password**. If you can't, tick **Signed connection without the customer login** ([what that means](setup.md#which-password)). See [Troubleshooting](troubleshooting.md#setup). |
 | *The gateway is refusing logins after too many attempts* | Wait about 15 minutes, then try again. |
 | *Could not reach the Powerwall* | Check the address; make sure Home Assistant and the Powerwall are on the same network. |
 | The wizard keeps waiting at the switch step | Leave the switch **off for a full 15 seconds**. If the window closes, the wizard registers the key once more by itself; after that it asks you to try again. |

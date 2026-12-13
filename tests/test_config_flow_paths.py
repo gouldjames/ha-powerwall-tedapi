@@ -62,38 +62,43 @@ class _Patched:
 # ---------------------------------------------------------------------------
 
 
-def test_probe(tmp_path) -> None:
+async def test_probe(hass: HomeAssistant, tmp_path) -> None:
     key = tmp_path / "k.pem"
     key.write_text("x")
-    with pytest.raises(config_flow.PasswordRequired):
-        config_flow._probe("v1r", "h", "", str(key), "UTC")
-    with pytest.raises(config_flow.InvalidRsaKey):
-        config_flow._probe("v1r", "h", PWD, str(tmp_path / "missing.pem"), "UTC")
-    assert config_flow._probe("v1r", "h", PWD, str(key), "UTC") == DIN
-    assert config_flow._probe("wifi", "h", PWD, "", "UTC") == DIN
 
-    # The gateway answered without the signed session: the key isn't verified.
-    with patch.object(FakePowerwall, "__init__", _init_with_mode("wifi")), \
-            pytest.raises(config_flow.KeyNotAccepted):
-        config_flow._probe("v1r", "h", PWD, str(key), "UTC")
+    async def probe(mode: str, gw_pwd: str, key_path: str) -> str:
+        return await hass.async_add_executor_job(config_flow._probe, hass, mode, "h", gw_pwd, key_path)
+
+    with pytest.raises(config_flow.PasswordRequired):
+        await probe("v1r", "", str(key))
+    with pytest.raises(config_flow.InvalidRsaKey):
+        await probe("v1r", PWD, str(tmp_path / "missing.pem"))
+    assert await probe("v1r", PWD, str(key)) == DIN
+    assert await probe("wifi", PWD, "") == DIN
+
+    # The gateway answers the login but refuses the key: it isn't verified.
+    FakePowerwall.v1r_flags = {"key_unknown": False, "pending_verification": True}
+    with pytest.raises(config_flow.KeyNotAccepted):
+        await probe("v1r", PWD, str(key))
+    FakePowerwall.v1r_flags = None
     FakePowerwall.fail_local = True
     with patch.object(gateway, "answers", return_value=False), pytest.raises(config_flow.CannotConnect) as info:
-        config_flow._probe("wifi", "h", PWD, "", "UTC")
+        await probe("wifi", PWD, "")
     assert not isinstance(info.value, config_flow.WifiPasswordRefused)
     # The gateway answers but refuses the password (wrong password, or its
     # home-network address, where the password alone isn't accepted).
     with patch.object(gateway, "answers", return_value=True), \
             pytest.raises(config_flow.WifiPasswordRefused):
-        config_flow._probe("wifi", "h", PWD, "", "UTC")
+        await probe("wifi", PWD, "")
     FakePowerwall.fail_local = False
     with patch.object(FakePowerwall, "din", lambda self: None):
         with pytest.raises(config_flow.KeyNotAccepted):
-            config_flow._probe("v1r", "h", PWD, str(key), "UTC")
+            await probe("v1r", PWD, str(key))
         with patch.object(gateway, "answers", return_value=False), pytest.raises(config_flow.CannotConnect):
-            config_flow._probe("wifi", "h", PWD, "", "UTC")
+            await probe("wifi", PWD, "")
         with patch.object(gateway, "answers", return_value=True), \
                 pytest.raises(config_flow.WifiPasswordRefused):
-            config_flow._probe("wifi", "h", PWD, "", "UTC")
+            await probe("wifi", PWD, "")
 
 
 def test_gateway_answers() -> None:
@@ -103,21 +108,15 @@ def test_gateway_answers() -> None:
         assert not REAL_ANSWERS("h")
 
 
-def _init_with_mode(mode):
-    original = FakePowerwall.__init__
+async def test_check_gateway_and_scan(hass: HomeAssistant) -> None:
+    from aiopytedapi import FoundGateway  # noqa: PLC0415
 
-    def init(self, *args, **kwargs):
-        original(self, *args, **kwargs)
-        self.tedapi_mode = mode
-
-    return init
-
-
-def test_check_gateway_and_scan() -> None:
-    assert config_flow._check_gateway("h", PWD) == (DIN, False)
-    with patch("pypowerwall.scan.scan", return_value=[{"ip": "1.2.3.4"}]) as scan:
-        assert config_flow._scan() == [{"ip": "1.2.3.4"}]
-    scan.assert_called_once_with(json_output=True, timeout=1.0)
+    assert await hass.async_add_executor_job(config_flow._check_gateway, "h", PWD) == (DIN, False)
+    found = [FoundGateway("1.2.3.4", "Powerwall-3", "Cloud and TEDAPI Mode support only")]
+    with patch.object(config_flow, "scan", return_value=found) as scan:
+        assert await config_flow._scan(hass) == [
+            {"ip": "1.2.3.4", "din": "Powerwall-3", "firmware": "Cloud and TEDAPI Mode support only"}]
+    assert scan.call_args.kwargs == {"timeout": 1.0}
 
 
 def test_store_key_rejects_non_pem_and_never_writes_over_a_key(hass: HomeAssistant, tmp_path) -> None:

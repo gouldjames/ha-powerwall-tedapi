@@ -16,10 +16,10 @@ Select **Configure** on the integration. The menu offers:
 |---|---|
 | **Settings** | The options below. |
 | **MQTT** | Publish the readings, settings, status and events to MQTT, through Home Assistant's MQTT integration. Off by default. See [MQTT](mqtt.md). |
-| **Cloud backup (Owner API, Fleet API)** | Choose which cloud backup to use, and in which order. See [Cloud backup](cloud-backup.md). |
+| **Cloud backup (Owner API, Fleet API)** | Choose which cloud backup to use, and in which order. See [Cloud backup](cloud-backup.md). A [cloud-only](setup.md#d-cloud-only-no-local-connection) entry runs on it, so *None* isn't offered there. |
 | **Link a Tesla account (Owner API)** | Add the Owner API backup without setting the Powerwall up again (refresh token or browser sign-in). Shown when no account is linked. |
 | **Sign in to Tesla Fleet or Teslemetry** | Add or renew the Fleet API backup. It asks first, then continues as a reauthentication on the integration's card; its menu has **Cancel: change nothing** if it was started by mistake. |
-| **Unlink a cloud backup** | Stop using one backup and keep the other. Its sign-in here is removed, including the saved Tesla tokens. |
+| **Unlink a cloud backup** | Stop using one backup and keep the other. Its sign-in here is removed, including the saved Tesla tokens. Not offered for the only backup of a cloud-only entry. |
 | **Local only (remove the Tesla sign-ins)** | Remove every Tesla sign-in kept here, including the saved Tesla tokens, and turn the cloud backup off. Signed connections with a sign-in only. See [Local only](#local-only). |
 | **Register a new signed key** | Make and register another key (Tesla account, Tesla Fleet or Teslemetry sign-in), or upload one. Signed connections only. It asks first, then continues as a reauthentication on the integration's card; its menu has **Cancel: keep the current key** if it was started by mistake. The key in use keeps working: the new one is kept in a file of its own, and the entry switches to it only once the Powerwall has confirmed it (the switch step at the unit) and the connection works with it. The old key file is then removed, unless another Powerwall set up here uses it. |
 
@@ -75,11 +75,24 @@ To keep the sign-in but not use it, choose **Configure → Cloud backup → None
 |---|---|
 | **Gateway address** | The gateway's address on your home network. You rarely need this: a new address is picked up by itself through DHCP discovery once the gateway's MAC address and certificate are known. |
 | **Gateway password** | The whole QR-sticker password (upper case). Most gateways only use its last 5 characters, so those alone work too; some need the whole password. On a Backup Gateway 1 (part number `1118431-…`) it's usually the Legacy password set in the Tesla One app, not the sticker password. See [Which password?](setup.md#which-password) |
+| **Signed connection without the customer login** | For a gateway that refuses the login when you don't have its customer password. Signed only; the **Customer password** field is then ignored, and the [sensors made from the energy counters](entities.md) aren't created. Untick it to use the login again. See [Which password?](setup.md#which-password) |
 | **Customer password** (optional) | Only if the gateway's customer login password was changed and no longer matches the sticker, or the gateway no longer takes its default password (some do since firmware 24.36). Used as it is for that login; the sticker password is still needed for the Powerwall's Wi-Fi, and is checked at the Wi-Fi fallback address if you enter one and it answers. Leave it empty otherwise. |
+| **Use Tesla's cloud only** | Only with a cloud backup. Stops using the local connection; see [Cloud only](setup.md#d-cloud-only-no-local-connection). Not while an off-grid run started here is on. |
 | **RSA private key file** | Full path to the key on the Home Assistant host, for example `/config/tesla_tedapi/tedapi_rsa_private.pem`. Giving a key switches a Wi-Fi password entry to signed. Leave it empty for the Wi-Fi password connection. |
 | **Wi-Fi fallback address (signed only)** | Usually `192.168.91.1`, used when the home-network address stops answering, and to read follower Powerwall 3s (see [Several Powerwalls](setup.md#several-powerwalls)). A Powerwall 2 also gives its network status only over it. Leave it empty if Home Assistant can't reach the Powerwall's Wi-Fi, or if the signed connection already uses `192.168.91.1` (followers are then read over it). Home Assistant checks every 30 minutes that it answers, and raises a repair after an hour without an answer. |
 
 The gateway must still be the same Powerwall (same DIN); to add a different one, add the integration again.
+
+<details>
+<summary>Screenshot: the end of the Reconfigure form</summary>
+
+<img src="images/setup-15-reconfigure.png" alt="Reconfigure: key file, Wi-Fi fallback, customer password and the two choices new in 2.10.0" width="640">
+
+</details>
+
+On a cloud-only entry the same form adds the local connection (there is no cloud-only box to untick): enter the gateway address and password. A signed connection needs the file of a key that is already registered ([path B](setup.md#b-upload-a-key-that-is-already-registered)); the wizard's key registration isn't offered here. The sign-in stays as the cloud backup.
+
+For a cloud-only entry, only the **Polling interval** and **Tesla tariff (cloud)** settings matter: readings always come from the cloud, and the other options act on the local connection.
 
 ## When the Powerwall stops accepting Home Assistant
 
@@ -90,6 +103,8 @@ On a signed connection, if the gateway keeps refusing the password (3 polls in a
 - **Upload a different key**.
 
 When it's the key that's refused (the password still works), the prompt says so and offers a new key first. Meanwhile the settings keep working through the cloud backup, if you have one, and with a **Wi-Fi fallback address** the readings come over the Powerwall's own Wi-Fi, read-only.
+
+A signed connection without the customer login has no password to refuse. If its gateway starts asking for the login, that counts as a refused password, and **Enter the gateway password again** turns the login back on.
 
 On a [local only](#local-only) setup, registering a new key needs a Tesla sign-in once; afterwards you choose whether to keep it as the cloud backup or remove it again.
 

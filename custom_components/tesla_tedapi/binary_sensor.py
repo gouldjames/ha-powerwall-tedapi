@@ -26,8 +26,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data.coordinator
-    entities: list[BinarySensorEntity] = [GridConnectedSensor(coordinator, entry.runtime_data.off_grid),
-                                          AlertProblemSensor(coordinator), BatteryCalibratingSensor(coordinator)]
+    entities: list[BinarySensorEntity] = [GridConnectedSensor(coordinator, entry.runtime_data.off_grid)]
+    if not coordinator.cloud_only:
+        # Alerts come from the gateway only.
+        entities += [AlertProblemSensor(coordinator), BatteryCalibratingSensor(coordinator)]
     dispatch = entry.runtime_data.dispatch
     if dispatch is not None:
         entities.append(DispatchActiveSensor(coordinator, dispatch))

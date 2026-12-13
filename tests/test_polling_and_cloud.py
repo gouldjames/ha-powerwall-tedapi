@@ -45,7 +45,7 @@ async def test_fast_polling_reads_only_the_live_values(hass: HomeAssistant, fake
     coordinator = entry.runtime_data.coordinator
     pw = local(fake_powerwall)
     assert coordinator.update_interval == timedelta(seconds=5)
-    assert pw.kwargs["pwcacheexpire"] == 4  # shorter than a poll
+    assert pw.kwargs["cache_seconds"] == 4  # shorter than a poll
     assert coordinator.data["full_read"] is True
     vitals_reads = []
     original = pw.vitals
@@ -69,6 +69,61 @@ async def test_fast_polling_reads_only_the_live_values(hass: HomeAssistant, fake
     assert coordinator.last_update_success is False and coordinator._full_at is None
 
 
+async def test_a_fast_read_the_gateway_misses_keeps_the_last_readings_once(
+        hass: HomeAssistant, fake_powerwall) -> None:
+    """2.10.0: the gateway now and then doesn't answer a fast read, or
+    answers without readings, for a moment after a settings change. The
+    last readings stay for that one poll (not unknown, not a failed
+    update), it is counted as a failed read, and a second miss fails."""
+    from aiopytedapi import GatewayConnectionError  # noqa: PLC0415
+
+    entry = await _setup(hass, V1R, {"power_interval": 5})
+    coordinator = entry.runtime_data.coordinator
+    pw = local(fake_powerwall)
+    level = _eid(hass, "sensor", "battery_level")
+    FakePowerwall.soe = 62.0
+    await _poll(hass, entry)
+    assert hass.states.get(level).state == "60.0" and coordinator.data["held"] is False
+    read_at = coordinator.battery_level_at
+
+    def no_answer():
+        raise GatewayConnectionError("no answer from the gateway within 10 s")
+
+    real_level = pw.level
+    pw.level = no_answer
+    await _poll(hass, entry)
+    assert coordinator.last_update_success is True and coordinator.data["held"] is True
+    assert hass.states.get(level).state == "60.0"
+    assert hass.states.get(_eid(hass, "sensor", "solar_power")).state == "3000.0"
+    # Not a fresh battery level for a dispatch, and a failed read on Setup health.
+    assert coordinator.battery_level_at == read_at
+    assert coordinator.read_times.summary(coordinator.read_times.reads[-1].at)["fast"]["failed"] == 1
+
+    # It answers again: fresh readings, and the next miss is held again.
+    pw.level = real_level
+    FakePowerwall.soe = 72.5
+    await _poll(hass, entry)
+    assert hass.states.get(level).state == "71.1" and coordinator.data["held"] is False
+    # An answer without readings is a miss too.
+    pw.level = lambda: None
+    with patch.object(FakePowerwall, "grid", None):
+        await _poll(hass, entry)
+        assert coordinator.data["held"] is True and hass.states.get(level).state == "71.1"
+        assert hass.states.get(_eid(hass, "sensor", "grid_status")).state == "up"
+        # The second miss in a row fails the update, as before.
+        await _poll(hass, entry)
+    assert coordinator.last_update_success is False
+
+
+async def test_a_refused_key_is_never_held(hass: HomeAssistant, fake_powerwall) -> None:
+    entry = await _setup(hass, V1R, {"power_interval": 5})
+    coordinator = entry.runtime_data.coordinator
+    await _poll(hass, entry)
+    fake_powerwall.v1r_flags = {"key_unknown": True, "pending_verification": False}
+    await _poll(hass, entry)
+    assert coordinator.last_update_success is False
+
+
 async def test_fast_polls_do_not_count_as_polls_for_the_follower_repair(hass: HomeAssistant, fake_powerwall) -> None:
     FakePowerwall.battery_blocks = [{"vin": DIN, "type": "Powerwall3"},
                                     {"vin": "1707000-11-J--TG9876543210ZZ", "type": "Powerwall3"}]
@@ -83,7 +138,7 @@ async def test_power_interval_is_off_unless_it_is_shorter(hass: HomeAssistant, f
     entry = await _setup(hass, V1R)
     coordinator = entry.runtime_data.coordinator
     assert coordinator.update_interval == timedelta(seconds=30)
-    assert local(fake_powerwall).kwargs["pwcacheexpire"] == 5
+    assert local(fake_powerwall).kwargs["cache_seconds"] == 5
     await _refresh(hass, entry)
     assert coordinator.data["full_read"] is True  # every read is a full one
     for options, seconds in (({"power_interval": 0}, 30), ({"power_interval": 45}, 30), ({"power_interval": 2}, 5),

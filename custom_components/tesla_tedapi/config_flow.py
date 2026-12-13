@@ -22,6 +22,8 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
+from aiopytedapi import CustomerLoginRequiredError, KeyNotAuthorizedError
+from aiopytedapi.scan import scan
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     ConfigEntry,
@@ -62,8 +64,10 @@ from .const import (
     CLOUD_WITHOUT_FLEET,
     CLOUD_WITHOUT_OWNER,
     CONF_CLOUD_BACKENDS,
+    CONF_CLOUD_ONLY,
     CONF_CLOUD_READINGS,
     CONF_CONNECTION_MODE,
+    CONF_CUSTOMER_LOGIN,
     CONF_CUSTOMER_PASSWORD,
     CONF_DIAGNOSTICS_GATEWAY,
     CONF_DISPATCH_FLOOR_RESERVE,
@@ -111,6 +115,7 @@ from .const import (
     MAX_SCAN_INTERVAL,
     MIN_POWER_INTERVAL,
     MIN_SCAN_INTERVAL,
+    MODE_CLOUD,
     MODE_V1R,
     MODE_WIFI,
     PROVIDER_TESLA_FLEET,
@@ -129,6 +134,10 @@ CONF_CLOUD = "cloud_backup"
 CONF_SITE = "site"
 CONF_KEY_FILE = "key_file"
 CONF_FOUND = "found"
+# The forms' tick box for a signed connection without the customer login
+# (saved as CONF_CUSTOMER_LOGIN: False), and the gateway's DIN when asked for.
+CONF_NO_CUSTOMER_LOGIN = "no_customer_login"
+CONF_DIN = "din"
 CONF_BACKUP = "backup"
 CONF_ACCESS_TOKEN = "access_token"
 MANUAL = "manual"
@@ -187,6 +196,11 @@ class WifiPasswordRefused(CannotConnect):
     gateway doesn't accept the password alone."""
 
 
+class LoginRequired(Exception):
+    """The gateway answers a signed connection without the customer login
+    with "log in first"."""
+
+
 class KeyNotAccepted(Exception):
     """The gateway answered but not over signed v1r (key not verified)."""
 
@@ -199,29 +213,42 @@ class PasswordRequired(Exception):
     """Signed (v1r) access needs the gateway password."""
 
 
-def _probe(mode: str, host: str, gw_pwd: str, rsa_key_path: str, timezone: str, *,
-           full_login: bool = False, customer_pwd: str = "") -> str:
-    """Connect like the integration does and return the gateway DIN."""
-    import pypowerwall  # noqa: PLC0415
+def _probe(hass: HomeAssistant, mode: str, host: str, gw_pwd: str, rsa_key_path: str, *,
+           full_login: bool = False, customer_pwd: str = "", customer_login: bool = True,
+           din: str = "") -> str:
+    """Connect like the integration does and return the gateway DIN.
 
-    client.ensure_supported()
-    if not gw_pwd:
-        # pypowerwall logs in to the gateway with the password's last 5
-        # characters before using the key; without it v1r cannot start.
+    customer_login=False (signed, #23): no login, with the DIN given. The
+    client then doesn't ask the gateway for its DIN, so the check is a read
+    of the gateway's config. Requests are signed for that DIN: an answer
+    means the key is accepted and the DIN is this gateway's."""
+    no_login = mode == MODE_V1R and not customer_login
+    if not gw_pwd and not no_login:
+        # The signed connection logs in to the gateway with the password's
+        # last 5 characters before using the key; without it v1r cannot start.
         raise PasswordRequired
     if mode == MODE_V1R and not os.path.isfile(rsa_key_path):
         raise InvalidRsaKey(rsa_key_path)
     # The same arguments as polling uses, without the Wi-Fi fallback: this
     # check is about the gateway address itself.
-    kwargs = client.local_kwargs(mode, host, gw_pwd, rsa_key_path, timezone, full_login=full_login,
-                                 fallback=False, customer_pwd=customer_pwd)
+    kwargs = client.local_kwargs(mode, host, gw_pwd, rsa_key_path, full_login=full_login,
+                                 fallback=False, customer_pwd=customer_pwd, customer_login=customer_login,
+                                 din=din)
     try:
-        pw = pypowerwall.Powerwall(**kwargs)
-        if mode == MODE_V1R and getattr(pw, "tedapi_mode", None) != "v1r":
-            raise KeyNotAccepted
+        pw = client.LocalPowerwall(hass, **kwargs)
+        if no_login:
+            config = pw.get_config()
+            if not isinstance(config, dict) or not config:
+                raise CannotConnect("no config")
+            return din
+        # The DIN comes from the gateway's config, read with the key.
         din = pw.din()
-    except KeyNotAccepted:
+    except CannotConnect:
         raise
+    except KeyNotAuthorizedError as err:
+        raise KeyNotAccepted from err
+    except CustomerLoginRequiredError as err:
+        raise LoginRequired from err
     except Exception as err:  # noqa: BLE001
         _raise_if_refused(mode, host)
         raise CannotConnect(str(err)) from err
@@ -273,13 +300,14 @@ def _wifi_only_din(host: str, gw_pwd: str) -> str | None:
     return din
 
 
-def _wifi_password_refused(wifi_host: str, host: str, gw_pwd: str, customer_pwd: str) -> bool:
-    """With a customer password set, the gateway (sticker) password is used
-    only over the Powerwall's own Wi-Fi, so the customer login no longer
-    checks it. Check it at the Wi-Fi fallback address when one is entered
-    and answers; one that doesn't answer now can't be checked (its repair
-    covers that later)."""
-    if not (customer_pwd and wifi_host and wifi_host != host):
+def _wifi_password_refused(wifi_host: str, host: str, gw_pwd: str, customer_pwd: str,
+                           no_login: bool = False) -> bool:
+    """With a customer password set, or without the customer login, the
+    gateway (sticker) password is used only over the Powerwall's own Wi-Fi,
+    so the customer login doesn't check it. Check it at the Wi-Fi fallback
+    address when one is entered and answers; one that doesn't answer now
+    can't be checked (its repair covers that later)."""
+    if not ((customer_pwd or (no_login and gw_pwd)) and wifi_host and wifi_host != host):
         return False
     try:
         gateway.check_wifi_password(wifi_host, gw_pwd)
@@ -317,10 +345,9 @@ def _login_mode(host: str, gw_pwd: str) -> bool:
         return full
 
 
-def _scan() -> list[dict[str, str]]:
-    from pypowerwall.scan import scan  # noqa: PLC0415
-
-    return scan(json_output=True, timeout=1.0)
+async def _scan(hass: HomeAssistant) -> list[dict[str, str]]:
+    """The gateways on Home Assistant's own network (its /24)."""
+    return [found.to_dict() for found in await scan(async_get_clientsession(hass), timeout=1.0)]
 
 
 def _store_key(hass: HomeAssistant, file_id: str, folder: str) -> str:
@@ -371,6 +398,8 @@ def _gateway_errors(err: Exception) -> dict[str, str]:
         return {"base": "invalid_rsa_key"}
     if isinstance(err, KeyNotAccepted):
         return {"base": "key_not_accepted"}
+    if isinstance(err, LoginRequired):
+        return {"base": "customer_login_required"}
     if isinstance(err, WifiPasswordRefused):
         return {"base": "wifi_password_refused"}
     return {"base": "cannot_connect"}
@@ -404,6 +433,13 @@ def _options_with_owner(entry: ConfigEntry) -> dict[str, Any]:
     choice = cloud_choice(entry.data, entry.options)
     options[CONF_CLOUD_BACKENDS] = CLOUD_WITH_OWNER.get(choice, choice)
     return options
+
+
+def _cloud_usable(entry: ConfigEntry) -> bool:
+    """The entry has a cloud backup with its sign-in: what cloud only runs on."""
+    names = CLOUD_CHOICES.get(cloud_choice(entry.data, entry.options), ())
+    return (BACKEND_OWNER in names and bool(entry.data.get(CONF_OWNERS_EMAIL))) or (
+        BACKEND_FLEET in names and fleet.signed_in(entry.data))
 
 
 def _mac(value: str) -> str:
@@ -465,7 +501,7 @@ class TeslaLoginMixin:
     async def async_step_login(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if self._login is None:
-            self._login = await self.hass.async_add_executor_job(tesla_cloud.start_login)
+            self._login = tesla_cloud.start_login()
 
         if user_input is not None:
             pasted = user_input[CONF_CALLBACK]
@@ -476,7 +512,7 @@ class TeslaLoginMixin:
             code_sent = False
             try:
                 if tesla_cloud.is_refresh_token(pasted):
-                    self._token = await self.hass.async_add_executor_job(tesla_cloud.refresh_login, pasted)
+                    self._token = await tesla_cloud.refresh_login(pasted)
                 else:
                     try:
                         code = tesla_cloud.parse_callback(pasted, self._login.state)
@@ -485,28 +521,26 @@ class TeslaLoginMixin:
                         errors["base"] = "invalid_callback"
                         return self._login_form(errors)
                     code_sent = True
-                    self._token = await self.hass.async_add_executor_job(
-                        tesla_cloud.exchange_code, code, self._login.code_verifier)
+                    self._token = await tesla_cloud.exchange_code(code, self._login.code_verifier)
                 self._email = tesla_cloud.token_email(self._token) or "tesla"
-                self._sites = await self.hass.async_add_executor_job(
-                    tesla_cloud.energy_sites, self._token["access_token"])
+                self._sites = await tesla_cloud.energy_sites(self._token["access_token"])
             except tesla_cloud.TeslaRefused as err:
                 _LOGGER.warning("Tesla sign-in worked but the Owner API refused the token: %s", scrub(err))
                 errors["base"] = "owner_api_refused"
                 if code_sent:
-                    self._login = await self.hass.async_add_executor_job(tesla_cloud.start_login)
+                    self._login = tesla_cloud.start_login()
             except tesla_cloud.TeslaAuthError as err:
                 _LOGGER.debug("Tesla login failed: %s", err)
                 if code_sent:
                     errors["base"] = "invalid_auth"
-                    self._login = await self.hass.async_add_executor_job(tesla_cloud.start_login)
+                    self._login = tesla_cloud.start_login()
                 else:
                     errors["base"] = "invalid_token"
             except tesla_cloud.TeslaCloudError as err:
                 _LOGGER.warning("Tesla account error: %s", scrub(err))
                 errors["base"] = "cloud_error"
                 if code_sent:
-                    self._login = await self.hass.async_add_executor_job(tesla_cloud.start_login)
+                    self._login = tesla_cloud.start_login()
             else:
                 if not self._sites:
                     return self.async_abort(reason="no_sites")  # type: ignore[attr-defined]
@@ -592,6 +626,8 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
         self._data: dict[str, Any] = {}
         # MAC of a gateway found by DHCP discovery, saved with the entry.
         self._dhcp_mac: str | None = None
+        # False: the signed connection without the customer login (#23).
+        self._customer_login = True
 
     @staticmethod
     @callback
@@ -606,19 +642,14 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
     # Find the gateway
     # ------------------------------------------------------------------
 
-    def _abort_client_too_old(self, err: client.ClientTooOld) -> ConfigFlowResult:
-        _LOGGER.error("Setup stopped: %s. Another integration loaded it; remove that one and restart "
-                      "Home Assistant", scrub(err))
-        return self.async_abort(reason="pypowerwall_too_old", description_placeholders={
-            "found": err.found, "required": client.required()})
-
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        try:
-            # Before the password and the key: nothing would work after them.
-            await self.hass.async_add_executor_job(client.ensure_supported)
-        except client.ClientTooOld as err:
-            return self._abort_client_too_old(err)
-        return self.async_show_menu(step_id="user", menu_options=["gateway", "scan"])
+        return self.async_show_menu(step_id="user", menu_options=["gateway", "scan", "cloud_only"])
+
+    async def async_step_cloud_only(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """No local connection (2.10.0): a Tesla sign-in and its energy site
+        are the whole setup. The gateway is never asked."""
+        self._mode, self._register = MODE_CLOUD, False
+        return self.async_show_menu(step_id="cloud_only", menu_options=["login", "fleet_oauth", "teslemetry"])
 
     async def async_step_scan(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -626,7 +657,7 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                 self._data[CONF_HOST] = user_input[CONF_FOUND]
             return await self.async_step_gateway()
         try:
-            self._found = await self.hass.async_add_executor_job(_scan)
+            self._found = await _scan(self.hass)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Network scan failed: %s", err)
             self._found = []
@@ -699,6 +730,21 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
             host = user_input[CONF_HOST].strip()
             gw_pwd = user_input[CONF_GW_PWD].strip()
             customer_pwd = (user_input.get(CONF_CUSTOMER_PASSWORD) or "").strip()
+            self._customer_login = not user_input.get(CONF_NO_CUSTOMER_LOGIN)
+            if not self._customer_login:
+                # Nothing to check here: the password is only used over the
+                # Powerwall's own Wi-Fi, and the key isn't there yet.
+                wifi_host = (user_input.get(CONF_WIFI_HOST) or "").strip()
+                if await self.hass.async_add_executor_job(
+                        _wifi_password_refused, wifi_host, host, gw_pwd, "", True):
+                    errors = {CONF_GW_PWD: "wifi_fallback_password_refused"}
+                else:
+                    self._data.update({CONF_HOST: host, CONF_GW_PWD: gw_pwd, CONF_FULL_PASSWORD_LOGIN: False,
+                                       CONF_CUSTOMER_PASSWORD: "",
+                                       CONF_WIFI_HOST: wifi_host if wifi_host != host else ""})
+                    return await self.async_step_access()
+                self._data.update(user_input)
+                return self._gateway_form(errors)
             try:
                 self._din, full = await self.hass.async_add_executor_job(_check_gateway, host, gw_pwd,
                                                                          customer_pwd)
@@ -717,6 +763,7 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                         if din:
                             await self.async_set_unique_id(din, raise_on_progress=False)
                             self._abort_if_known_gateway()
+                            self._din = din
                         self._data.update({CONF_HOST: host, CONF_GW_PWD: gw_pwd, CONF_FULL_PASSWORD_LOGIN: False,
                                            CONF_CUSTOMER_PASSWORD: "", CONF_WIFI_HOST: ""})
                         return await self.async_step_wifi_only()
@@ -738,7 +785,9 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                     })
                     return await self.async_step_access()
             self._data.update(user_input)
+        return self._gateway_form(errors)
 
+    def _gateway_form(self, errors: dict[str, str]) -> ConfigFlowResult:
         host = self._data.get(CONF_HOST, "")
         schema = vol.Schema({
             vol.Required(CONF_HOST, default=host): str,
@@ -751,11 +800,30 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                 CONF_WIFI_HOST, "")}): str,
             vol.Optional(CONF_CUSTOMER_PASSWORD, description={"suggested_value": self._data.get(
                 CONF_CUSTOMER_PASSWORD, "")}): PASSWORD,
+            vol.Optional(CONF_NO_CUSTOMER_LOGIN, default=not self._customer_login): bool,
         })
         return self.async_show_form(step_id="gateway", data_schema=schema, errors=errors)
 
     async def async_step_access(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if not self._customer_login:
+            # Signed or nothing: the Wi-Fi password connection is another choice.
+            return self.async_show_menu(step_id="access", menu_options=["register", "key_upload"])
         return self.async_show_menu(step_id="access", menu_options=["register", "key_upload", "wifi"])
+
+    async def async_step_no_login(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The customer login was refused: a signed connection without it
+        (#23). The key is registered or uploaded as usual."""
+        self._customer_login = False
+        return await self.async_step_access()
+
+    async def async_step_din(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Without the customer login the gateway doesn't tell its DIN, and
+        the signed connection needs it. Asked for only when neither the
+        Powerwall's Wi-Fi nor a Tesla sign-in gave it."""
+        if user_input is not None:
+            self._din = user_input[CONF_DIN].strip()
+            return await self._async_connect()
+        return self.async_show_form(step_id="din", data_schema=vol.Schema({vol.Required(CONF_DIN): str}))
 
     # ------------------------------------------------------------------
     # Access methods
@@ -889,10 +957,11 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
         """The customer login was refused, but the Powerwall's own Wi-Fi took
         the gateway password: only the Wi-Fi password connection can work
         without the customer password (#23). Or go back and enter it."""
-        return self.async_show_menu(step_id="wifi_only", menu_options=["wifi", "gateway"])
+        return self.async_show_menu(step_id="wifi_only", menu_options=["wifi", "no_login", "gateway"])
 
     async def async_step_wifi(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         self._mode, self._register = MODE_WIFI, False
+        self._customer_login = True  # not a signed connection: nothing to leave out
         if user_input is not None:
             self._data[CONF_HOST] = user_input[CONF_HOST].strip()
             self._cloud_wanted = bool(user_input.get(CONF_CLOUD))
@@ -922,16 +991,14 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
         if self._fleet_api is not None and self._fleet:
             return await fleet.async_register_key(self._fleet_api, self._fleet[CONF_FLEET_SITE_ID], self._public_der)
         assert self._site and self._token
-        return await self.hass.async_add_executor_job(
-            tesla_cloud.register_key, self._site.site_id, self._token["access_token"], self._public_der)
+        return await tesla_cloud.register_key(self._site.site_id, self._token["access_token"], self._public_der)
 
     async def _async_key_state(self) -> int | None:
         assert self._public_der
         if self._fleet_api is not None and self._fleet:
             return await fleet.async_key_state(self._fleet_api, self._fleet[CONF_FLEET_SITE_ID], self._public_der)
         assert self._site and self._token
-        return await self.hass.async_add_executor_job(
-            tesla_cloud.key_state, self._site.site_id, self._token["access_token"], self._public_der)
+        return await tesla_cloud.key_state(self._site.site_id, self._token["access_token"], self._public_der)
 
     async def async_step_register_key(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         try:
@@ -1010,15 +1077,21 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
 
     async def _async_connect(self) -> ConfigFlowResult:
         data = self._data
+        no_login = self._mode == MODE_V1R and not self._customer_login
+        if no_login and not self._din:
+            # The gateway's DIN: from the Tesla sign-in's site, or asked for.
+            if self._site and self._site.din:
+                self._din = self._site.din
+            else:
+                return await self.async_step_din()
         try:
             din = await self.hass.async_add_executor_job(partial(
-                _probe, self._mode, data[CONF_HOST], data.get(CONF_GW_PWD, ""),
-                data.get(CONF_RSA_KEY_PATH, ""), str(self.hass.config.time_zone),
+                _probe, self.hass, self._mode, data[CONF_HOST], data.get(CONF_GW_PWD, ""),
+                data.get(CONF_RSA_KEY_PATH, ""),
                 full_login=bool(data.get(CONF_FULL_PASSWORD_LOGIN)),
-                customer_pwd=data.get(CONF_CUSTOMER_PASSWORD, "")))
-        except client.ClientTooOld as err:
-            return self._abort_client_too_old(err)
-        except (CannotConnect, KeyNotAccepted, InvalidRsaKey, PasswordRequired) as err:
+                customer_pwd=data.get(CONF_CUSTOMER_PASSWORD, ""),
+                customer_login=not no_login, din=self._din or ""))
+        except (CannotConnect, KeyNotAccepted, InvalidRsaKey, PasswordRequired, LoginRequired) as err:
             _LOGGER.debug("Connection check failed: %r", err)
             if self.source == SOURCE_REAUTH:
                 # The entry exists: going back to the gateway step would end
@@ -1092,11 +1165,33 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
             return await self.async_step_reauth_key()
         return await self.async_step_reauth_confirm()
 
+    async def _async_finish_cloud(self) -> ConfigFlowResult:
+        """Cloud only: the entry is the energy site's gateway, under the id
+        Tesla's cloud gives for it. A local connection reports the same id, so
+        adding one later (Reconfigure) keeps the entry and its entities."""
+        assert self._site
+        if not self._site.din:
+            return self.async_abort(reason="cloud_no_gateway_id")
+        await self.async_set_unique_id(self._site.din, raise_on_progress=False)
+        self._abort_if_unique_id_configured()
+        data: dict[str, Any] = {CONF_CONNECTION_MODE: MODE_CLOUD, CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL}
+        if self._token is not None:
+            data.update(self._account_data(self._site))
+        if self._fleet is not None:
+            data.update(self._fleet)
+        options = {CONF_CLOUD_BACKENDS: BACKEND_FLEET} if self._fleet is not None else {}
+        return self.async_create_entry(title=f"Powerwall {self.unique_id} (cloud)", data=data, options=options)
+
     async def _async_finish(self) -> ConfigFlowResult:
+        if self._mode == MODE_CLOUD and self.source != SOURCE_REAUTH:
+            return await self._async_finish_cloud()
         if not self.unique_id or not self._din:
             return await self._async_connect()
         data = dict(self._data)
+        data.pop(CONF_NO_CUSTOMER_LOGIN, None)  # the form's tick box
         data[CONF_CONNECTION_MODE] = self._mode
+        if self._mode == MODE_V1R and not self._customer_login:
+            data[CONF_CUSTOMER_LOGIN] = False
         if self._dhcp_mac:
             data[CONF_MACS] = [self._dhcp_mac]
         if self._mode != MODE_V1R:
@@ -1199,8 +1294,13 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                       if k in entry.data}
         self._din = entry.unique_id
         self._mode = entry.data.get(CONF_CONNECTION_MODE, MODE_V1R)
+        self._customer_login = bool(entry.data.get(CONF_CUSTOMER_LOGIN, True))
         if entry_data.get(FLEET_SIGNIN):
             self._fleet_only = self._fleet_cancel = True
+            return await self.async_step_fleet_signin()
+        if self._mode == MODE_CLOUD:
+            # Cloud only: no password or key to ask for again. Home Assistant
+            # asks when Tesla refuses the Fleet API refresh token.
             return await self.async_step_fleet_signin()
         if entry_data.get(NEW_KEY):
             self._new_key = True
@@ -1257,8 +1357,11 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                         gw_pwd, customer_pwd):
                     errors = {CONF_GW_PWD: "wifi_fallback_password_refused"}
                 else:
+                    # A password the gateway takes: the customer login is used
+                    # from now on, also by an entry that did without it.
+                    data = {k: v for k, v in entry.data.items() if k != CONF_CUSTOMER_LOGIN}
                     return self._update_and_reload(
-                        entry, data={**entry.data, CONF_GW_PWD: gw_pwd, CONF_FULL_PASSWORD_LOGIN: full,
+                        entry, data={**data, CONF_GW_PWD: gw_pwd, CONF_FULL_PASSWORD_LOGIN: full,
                                      CONF_CUSTOMER_PASSWORD: customer_pwd})
         return self.async_show_form(
             step_id="reauth_password",
@@ -1282,25 +1385,43 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
         self._title_host(entry)
         errors: dict[str, str] = {}
         current = dict(entry.data)
+        # Cloud only is offered to an entry that has a cloud backup to run on.
+        # A cloud-only entry gets the plain form: submitting it adds the
+        # local connection.
+        can_cloud = entry.data.get(CONF_CONNECTION_MODE) != MODE_CLOUD and _cloud_usable(entry)
 
-        if user_input is not None:
+        if user_input is not None and can_cloud and user_input.get(CONF_CLOUD_ONLY):
+            runtime = getattr(entry, "runtime_data", None)
+            off_grid = getattr(runtime, "off_grid", None)
+            if off_grid is not None and off_grid.state is not None:
+                # Only the local connection can reconnect the house.
+                errors = {"base": "cloud_only_off_grid"}
+            else:
+                _LOGGER.info("%s: cloud only from now on; the local connection is no longer used",
+                             scrub(entry.title))
+                return self._update_and_reload(entry, data={**entry.data, CONF_CONNECTION_MODE: MODE_CLOUD})
+            current.update(user_input)
+        elif user_input is not None:
             key_path = user_input.get(CONF_RSA_KEY_PATH, "").strip()
             mode = MODE_V1R if key_path else MODE_WIFI
             host = user_input[CONF_HOST].strip()
             gw_pwd = user_input.get(CONF_GW_PWD, "").strip()
             customer_pwd = (user_input.get(CONF_CUSTOMER_PASSWORD) or "").strip()
-            full = False if customer_pwd else await self.hass.async_add_executor_job(_login_mode, host, gw_pwd)
+            # Signed, without the customer login (#23): no password is tried.
+            no_login = mode == MODE_V1R and bool(user_input.get(CONF_NO_CUSTOMER_LOGIN))
+            if no_login:
+                customer_pwd = ""
+            full = False if customer_pwd or no_login else await self.hass.async_add_executor_job(
+                _login_mode, host, gw_pwd)
             try:
                 din = await self.hass.async_add_executor_job(partial(
-                    _probe, mode, host, gw_pwd, key_path, str(self.hass.config.time_zone), full_login=full,
-                    customer_pwd=customer_pwd))
-            except client.ClientTooOld as err:
-                return self._abort_client_too_old(err)
-            except (CannotConnect, KeyNotAccepted, InvalidRsaKey, PasswordRequired) as err:
+                    _probe, self.hass, mode, host, gw_pwd, key_path, full_login=full,
+                    customer_pwd=customer_pwd, customer_login=not no_login, din=entry.unique_id or ""))
+            except (CannotConnect, KeyNotAccepted, InvalidRsaKey, PasswordRequired, LoginRequired) as err:
                 errors = _gateway_errors(err)
                 if isinstance(err, InvalidRsaKey):
                     errors = {CONF_RSA_KEY_PATH: "invalid_rsa_key"}
-                elif mode == MODE_V1R and isinstance(err, (CannotConnect, KeyNotAccepted)):
+                elif mode == MODE_V1R and not no_login and isinstance(err, (CannotConnect, KeyNotAccepted)):
                     # The signed check logs in first: a refused password
                     # looks like a key that isn't accepted. Say which.
                     refused = await self.hass.async_add_executor_job(
@@ -1312,10 +1433,12 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                 self._abort_if_unique_id_mismatch()
                 wifi_host = user_input.get(CONF_WIFI_HOST, "").strip()
                 if mode == MODE_V1R and await self.hass.async_add_executor_job(
-                        _wifi_password_refused, wifi_host, host, gw_pwd, customer_pwd):
+                        _wifi_password_refused, wifi_host, host, gw_pwd, customer_pwd, no_login):
                     errors = {CONF_GW_PWD: "wifi_fallback_password_refused"}
                 else:
-                    data = dict(entry.data)
+                    data = {k: v for k, v in entry.data.items() if k != CONF_CUSTOMER_LOGIN}
+                    if no_login:
+                        data[CONF_CUSTOMER_LOGIN] = False
                     if host != entry.data.get(CONF_HOST):
                         # A new address: forget the MACs learnt so far (a replaced
                         # gateway, or a device that once held the old address,
@@ -1347,6 +1470,9 @@ class TedapiConfigFlow(TeslaLoginMixin, config_entry_oauth2_flow.AbstractOAuth2F
                          description={"suggested_value": current.get(CONF_WIFI_HOST, "") or ""}): str,
             vol.Optional(CONF_CUSTOMER_PASSWORD,
                          description={"suggested_value": current.get(CONF_CUSTOMER_PASSWORD, "") or ""}): PASSWORD,
+            vol.Optional(CONF_NO_CUSTOMER_LOGIN, default=bool(current.get(
+                CONF_NO_CUSTOMER_LOGIN, not current.get(CONF_CUSTOMER_LOGIN, True)))): bool,
+            **({vol.Optional(CONF_CLOUD_ONLY, default=False): bool} if can_cloud else {}),
         })
         return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)
 
@@ -1369,7 +1495,9 @@ class TedapiOptionsFlow(TeslaLoginMixin, OptionsFlow):
         if not self.config_entry.data.get(CONF_OWNERS_EMAIL):
             menu.append("link_account")
         menu.append("fleet_signin")
-        if self._backups_in_use():
+        cloud_only = self.config_entry.data.get(CONF_CONNECTION_MODE) == MODE_CLOUD
+        # Cloud only runs on its cloud backup: the last one can't be unlinked.
+        if len(self._backups_in_use()) > (1 if cloud_only else 0):
             menu.append("unlink_account")
         signed = self.config_entry.data.get(CONF_CONNECTION_MODE, MODE_V1R) == MODE_V1R
         if signed and fleet.has_signin(self.config_entry.data):
@@ -1544,6 +1672,8 @@ class TedapiOptionsFlow(TeslaLoginMixin, OptionsFlow):
         current = cloud_choice(self.config_entry.data, self.config_entry.options)
         choices = [choice for choice, names in CLOUD_CHOICES.items()
                    if (owner or BACKEND_OWNER not in names) and (fleet_in or BACKEND_FLEET not in names)]
+        if self.config_entry.data.get(CONF_CONNECTION_MODE) == MODE_CLOUD:
+            choices.remove(CLOUD_NONE)  # cloud only can't do without
         if current not in choices:
             # E.g. set up through the Tesla Fleet integration before 2.6:
             # keep showing what is set.

@@ -29,6 +29,12 @@ source and its sink, so the counters' Powerwall losses can't invent energy.
 Not filled: a gap over MAX_FILL_SECONDS, or a counter that went down. The
 counters and the totals survive restarts, so a restart's gap is filled too.
 
+The gateway counts the Powerwall's own conversion and standby use as home
+consumption, and the flows into the home don't have it. Between two full
+readings with every reading in between counted, the home counter's gain less
+those flows is what the Powerwall used itself (own_use, 2.10.0). Derived, not
+measured, and nothing is added for a gap.
+
 No Home Assistant imports: the arithmetic is tested on its own.
 """
 from __future__ import annotations
@@ -62,6 +68,18 @@ COUNTER_FLOWS: dict[str, tuple[str, ...]] = {
     "grid_energy_exported": ("solar_to_grid", "battery_to_grid"),
     "home_energy_consumed": ("solar_to_home", "battery_to_home", "grid_to_home"),
 }
+
+
+# The flows into the home.
+HOME_FLOWS = COUNTER_FLOWS["home_energy_consumed"]
+# Own use between two full readings above this is a counter that jumped, not
+# the Powerwall (kWh, or this average power when that is more): left out.
+OWN_USE_STEP_KWH = 1.0
+OWN_USE_STEP_WATTS = 3000.0
+# The counter and the readings don't tick together, so the running sum
+# wobbles; the value shown never falls. How far the sum may sit below it
+# (kWh): further, and a counter that lost ground would stall it for good.
+OWN_USE_SLACK_KWH = 0.5
 
 
 def _number(value: Any) -> bool:
@@ -147,6 +165,10 @@ class EnergyFlows:
         # The gaps filled so far: how many, and how much energy (kWh).
         self.filled_gaps = 0
         self.filled_kwh = 0.0
+        # What the Powerwall used itself (kWh): the running sum, and the
+        # value shown, which never falls.
+        self.own_use_sum = 0.0
+        self.own_use = 0.0
 
     def set_poll_seconds(self, poll_seconds: float) -> None:
         """The polling interval (s), which sets the longest time between two
@@ -180,6 +202,8 @@ class EnergyFlows:
         if counters is not None:
             if self.broken and self.anchor is not None:
                 filled = self._fill(now, counters)
+            elif self.anchor is not None:
+                self._count_own_use(now, counters)
             self.anchor = (now, {key: counters.get(key) for key in COUNTER_FLOWS})
             self.since_anchor = dict.fromkeys(FLOWS, 0.0)
             self.broken = False
@@ -211,6 +235,22 @@ class EnergyFlows:
             self.filled_kwh += filled
         return filled
 
+    def _count_own_use(self, now: datetime, counters: dict[str, Any]) -> None:
+        """Add the Powerwall's own use since the anchor: the home counter's
+        gain less the flows into the home. Nothing when the counter is missing
+        at one end or went down, or gained more than the Powerwall could use."""
+        assert self.anchor is not None
+        at, before = self.anchor
+        old, new = before.get("home_energy_consumed"), counters.get("home_energy_consumed")
+        seconds = (now - at).total_seconds()
+        if not (_number(old) and _number(new)) or new < old or seconds <= 0:
+            return
+        used = new - old - sum(self.since_anchor[name] for name in HOME_FLOWS)
+        if used > max(OWN_USE_STEP_KWH, OWN_USE_STEP_WATTS * seconds / 3_600_000):
+            return
+        self.own_use_sum = max(self.own_use_sum + used, self.own_use - OWN_USE_SLACK_KWH)
+        self.own_use = max(self.own_use, self.own_use_sum)
+
     def pause(self) -> None:
         """The gateway can't be read: don't bridge the time until it can."""
         self.last = None
@@ -226,6 +266,7 @@ class EnergyFlows:
             "since_anchor": dict(self.since_anchor),
             "filled_gaps": self.filled_gaps,
             "filled_kwh": self.filled_kwh,
+            "own_use": [self.own_use_sum, self.own_use],
         }
 
     def restore(self, stored: dict[str, Any]) -> None:
@@ -255,3 +296,6 @@ class EnergyFlows:
         if _number(stored.get("filled_gaps")) and _number(stored.get("filled_kwh")):
             self.filled_gaps = int(stored["filled_gaps"])
             self.filled_kwh = float(stored["filled_kwh"])
+        own = stored.get("own_use")
+        if isinstance(own, list) and len(own) == 2 and all(_number(v) for v in own) and own[1] >= 0:
+            self.own_use_sum, self.own_use = float(own[0]), float(own[1])

@@ -7,7 +7,8 @@
         "description": "Find the Powerwall on your network. Signed (v1r) access gives local readings, local control and battery dispatch; this wizard can register the key it needs.",
         "menu_options": {
           "gateway": "Enter the gateway address",
-          "scan": "Search my network (takes about 20 seconds)"
+          "scan": "Search my network (takes about 20 seconds)",
+          "cloud_only": "Cloud only: no local connection (Tesla sign-in)"
         }
       },
       "scan": {
@@ -23,13 +24,15 @@
           "host": "Gateway address",
           "gw_pwd": "Gateway password",
           "wifi_host": "Wi-Fi fallback address",
-          "customer_password": "Customer password (optional)"
+          "customer_password": "Customer password (optional)",
+          "no_customer_login": "Signed connection without the customer login"
         },
         "data_description": {
           "host": "The gateway's address on your home network, for example `192.168.1.50`. Your router lists it as `teslapw_…`.",
           "gw_pwd": "The whole password on the QR sticker inside the Powerwall's cover, in upper case. For a Powerwall 3 that's the sticker inside the Powerwall 3 itself (behind the front glass, lower left), even with a Backup Gateway 2, whose own password won't work. If you can't reach it, your installer or Tesla support can give it to you. On a Backup Gateway 1, enter the Legacy password set in the Tesla One app instead.",
           "wifi_host": "Optional. Enter the Powerwall's Wi-Fi hotspot address (usually `192.168.91.1`) only if Home Assistant is also connected to the Powerwall's own `TeslaPW_…` Wi-Fi; otherwise leave it empty. It's used over the same signed connection when the home-network address stops answering, and to read follower Powerwall 3s, which the signed connection can't reach over the home network.",
-          "customer_password": "Only if the gateway's customer login password was changed and no longer matches the sticker (for example by an installer, or on an older firmware's web page). Used as it is for that login; leave empty to derive it from the gateway password."
+          "customer_password": "Only if the gateway's customer login password was changed and no longer matches the sticker (for example by an installer, or on an older firmware's web page). Used as it is for that login; leave empty to derive it from the gateway password.",
+          "no_customer_login": "For a gateway that refuses its password here when you don't have its customer password (some gateways no longer take the default one). The signed connection then uses the key alone and never logs in; the customer password field is ignored. Without the login the gateway doesn't give its energy counters: the lifetime and daily energy sensors, Grid counter check, Own use energy and Battery round-trip efficiency aren't created."
         }
       },
       "access": {
@@ -55,9 +58,10 @@
       },
       "wifi_only": {
         "title": "Continue without the customer password",
-        "description": "The gateway refused its customer login, so its customer password was probably changed (for example by an installer). The Powerwall's own Wi-Fi accepted the gateway password, which needs no customer login, so setup can continue with the **Wi-Fi password** connection. It can read everything but can't change settings or dispatch the battery; link a Tesla account to change settings through the cloud. Home Assistant has to stay on the Powerwall's `TeslaPW_…` Wi-Fi.\n\nTo use a signed connection (local control) instead, enter the **Customer password**.",
+        "description": "The gateway refused its customer login, so its customer password was probably changed (for example by an installer). The Powerwall's own Wi-Fi accepted the gateway password, which needs no customer login, so setup can continue with the **Wi-Fi password** connection. It can read everything but can't change settings or dispatch the battery; link a Tesla account to change settings through the cloud. Home Assistant has to stay on the Powerwall's `TeslaPW_…` Wi-Fi.\n\nTo use a signed connection (local control) instead, enter the **Customer password**. Or choose the signed connection without the customer login.",
         "menu_options": {
           "wifi": "Continue with the Wi-Fi password connection",
+          "no_login": "Use a signed connection without the customer login",
           "gateway": "Enter the customer password"
         }
       },
@@ -157,14 +161,18 @@
           "gw_pwd": "Gateway password",
           "rsa_key_path": "RSA private key file",
           "wifi_host": "Wi-Fi fallback address (signed only)",
-          "customer_password": "Customer password (optional)"
+          "customer_password": "Customer password (optional)",
+          "cloud_only": "Use Tesla's cloud only",
+          "no_customer_login": "Signed connection without the customer login"
         },
         "data_description": {
           "host": "The gateway's address on your home network, for example `192.168.1.50`. Your router lists it as `teslapw_…`.",
           "gw_pwd": "The whole password on the QR sticker inside the Powerwall's cover, in upper case. For a Powerwall 3 that's the sticker inside the Powerwall 3 itself (behind the front glass, lower left), even with a Backup Gateway 2, whose own password won't work. If you can't reach it, your installer or Tesla support can give it to you. On a Backup Gateway 1, enter the Legacy password set in the Tesla One app instead.",
           "rsa_key_path": "Full path to the private key file on the Home Assistant host, for example `/config/tesla_tedapi/tedapi_rsa_private.pem`. Leave empty to use the Wi-Fi password connection (read only).",
           "wifi_host": "The Powerwall's Wi-Fi hotspot address (usually `192.168.91.1`), used when the home-network address stops answering. Leave empty if Home Assistant can't reach the hotspot. Also used to read follower Powerwall 3s, which the signed connection can't reach over the home network.",
-          "customer_password": "Only if the gateway's customer login password was changed and no longer matches the sticker (for example by an installer, or on an older firmware's web page). Used as it is for that login; leave empty to derive it from the gateway password."
+          "customer_password": "Only if the gateway's customer login password was changed and no longer matches the sticker (for example by an installer, or on an older firmware's web page). Used as it is for that login; leave empty to derive it from the gateway password.",
+          "cloud_only": "Stop using the local connection. Readings and settings then come through Tesla's cloud; battery dispatch, max backup, off-grid, alerts, energy counters and per-pack sensors stop working. The address, password and key stay saved: to go back, open Reconfigure again and submit the form.",
+          "no_customer_login": "For a gateway that refuses its password here when you don't have its customer password (some gateways no longer take the default one). The signed connection then uses the key alone and never logs in; the customer password field is ignored. Without the login the gateway doesn't give its energy counters: the lifetime and daily energy sensors, Grid counter check, Own use energy and Battery round-trip efficiency aren't created."
         }
       },
       "new_key": {
@@ -203,6 +211,22 @@
       },
       "pick_implementation": {
         "title": "Pick the Tesla developer app"
+      },
+      "cloud_only": {
+        "title": "Cloud only",
+        "description": "For a Powerwall that Home Assistant can't reach on the network. Power, battery level, grid status, the settings, the Tesla tariff and Wall Connectors come through Tesla's cloud. Battery dispatch, max backup, off-grid, alerts, energy counters and per-pack sensors need a local connection; **Reconfigure** can add one later, and the entities stay. Choose how to sign in.",
+        "menu_options": {
+          "login": "Tesla account (Owner API)",
+          "fleet_oauth": "Tesla Fleet (your own Tesla developer app)",
+          "teslemetry": "Teslemetry (access token)"
+        }
+      },
+      "din": {
+        "title": "Gateway ID",
+        "description": "Without the customer login the gateway doesn't tell its ID (DIN), and the signed connection needs it. It is the gateway's part number and serial number joined by two dashes, for example `1707000-11-J--TG123456789012`. The Tesla app and the label on the gateway (for a Powerwall 3: the Powerwall itself) show both.",
+        "data": {
+          "din": "Gateway ID (DIN)"
+        }
       }
     },
     "progress": {
@@ -213,7 +237,7 @@
       "wifi_password_refused": "The Powerwall answered but refused the password. Check it on the QR sticker (letters are upper case). The password alone works only over the Powerwall's own Wi-Fi (`192.168.91.1`), not on its home-network address: there, use a signed connection.",
       "invalid_gw_pwd": "The gateway refused this password. Check the QR sticker (letters are upper case). If the customer password was changed and nobody knows it, connect Home Assistant to the Powerwall's own `TeslaPW_…` Wi-Fi and enter `192.168.91.1`: setup can continue there without it, as a Wi-Fi password connection.",
       "invalid_customer_pwd": "The gateway refused this customer password. Leave the field empty to use the sticker password.",
-      "default_password_refused": "The gateway no longer takes its default password: its firmware wants a customer password of your own. Set one in the Tesla One app (the Legacy password) and enter it as the customer password, or as the gateway password on a Backup Gateway 1.",
+      "default_password_refused": "The gateway no longer takes its default password: its firmware wants a customer password of your own. Set one in the Tesla One app (the Legacy password) and enter it as the customer password, or as the gateway password on a Backup Gateway 1. If you can't set one, tick Signed connection without the customer login.",
       "wifi_fallback_password_refused": "The Powerwall's own Wi-Fi (the Wi-Fi fallback address) answered but refused the gateway password. Check it on the QR sticker (letters are upper case). With a customer password set, this is where the gateway password is checked.",
       "password_required": "Signed access needs the gateway password.",
       "invalid_rsa_key": "That is not an RSA private key in PEM format. Upload the private key file (it starts with `-----BEGIN`), not the public key.",
@@ -224,7 +248,9 @@
       "owner_api_refused": "You signed in, but the Tesla Owner API refused the token (HTTP 403). Sign in again; if it keeps happening, Tesla may have changed its sign-in rules again: please open an issue.",
       "invalid_token": "Tesla did not accept that refresh token. It may have expired or been used by another app: get a new one from your token app. The sign-in link has not changed.",
       "invalid_callback": "That is not a sign-in address from the link above. Paste the full `tesla://auth/callback?code=…` address from this link (an older link no longer works), or a refresh token. The link has not changed.",
-      "gateway_locked": "The gateway is refusing logins after too many attempts. Wait about 15 minutes, then try again."
+      "gateway_locked": "The gateway is refusing logins after too many attempts. Wait about 15 minutes, then try again.",
+      "cloud_only_off_grid": "The Powerwall is off-grid on a run started here, and only the local connection can reconnect it. Reconnect it first.",
+      "customer_login_required": "This gateway only answers the signed connection after the customer login. Go back and enter the gateway password, and the customer password if it was changed."
     },
     "abort": {
       "already_configured": "This Powerwall is already set up.",
@@ -251,9 +277,9 @@
       "missing_configuration": "Add the Tesla developer app under Settings → Application credentials first.",
       "oauth_implementation_unavailable": "The Tesla developer app isn't available. Check the application credentials.",
       "fleet_not_registered": "Tesla refused the developer app (HTTP 412): its domain isn't registered with Tesla for your account's region. Register it as described in the [setup guide]({docs_url}), then sign in again.",
-      "pypowerwall_too_old": "pypowerwall {found} is loaded in Home Assistant, but this integration needs {required} or newer. Another custom integration that uses an older pypowerwall loaded it first (for example ha-pypowerwall). Remove that integration (disabling it isn't enough), restart Home Assistant and start the setup again.",
       "new_key_cancelled": "Nothing changed: the current key keeps working.",
-      "fleet_signin_cancelled": "Nothing changed: the Tesla sign-ins kept here are as they were."
+      "fleet_signin_cancelled": "Nothing changed: the Tesla sign-ins kept here are as they were.",
+      "cloud_no_gateway_id": "Tesla's cloud didn't give a gateway ID for this site, which the integration needs to tell Powerwalls apart. Set this Powerwall up with a local connection instead."
     }
   },
   "options": {
@@ -483,6 +509,21 @@
       },
       "reconnect_grid": {
         "name": "Reconnect to the grid"
+      },
+      "delay_calibration": {
+        "name": "Delay battery calibration"
+      },
+      "start_max_backup": {
+        "name": "Start max backup"
+      },
+      "freeze_charge_only": {
+        "name": "Freeze battery (charge only)"
+      },
+      "freeze_discharge_only": {
+        "name": "Freeze battery (discharge only)"
+      },
+      "go_off_grid": {
+        "name": "Go off-grid"
       }
     },
     "number": {
@@ -491,6 +532,12 @@
       },
       "off_grid_reserve": {
         "name": "Off-grid vehicle charging reserve"
+      },
+      "site_import_limit": {
+        "name": "Site import limit"
+      },
+      "site_export_limit": {
+        "name": "Site export limit"
       }
     },
     "select": {
@@ -666,6 +713,26 @@
       "unit_pack_capacity": {
         "name": "Battery capacity"
       },
+      "pack_readings": {
+        "name": "{pack} readings",
+        "state": {
+          "read": "Read",
+          "not_read": "Not read"
+        }
+      },
+      "unit_pack_readings": {
+        "name": "Readings",
+        "state": {
+          "read": "Read",
+          "not_read": "Not read"
+        }
+      },
+      "pack_heatsink_temperature": {
+        "name": "{pack} inverter heatsink temperature"
+      },
+      "unit_pack_heatsink_temperature": {
+        "name": "Inverter heatsink temperature"
+      },
       "pack_temperature": {
         "name": "{pack} temperature"
       },
@@ -802,7 +869,7 @@
         "state": {
           "ok": "OK",
           "mismatch": "Counters differ",
-          "unknown": "Not enough data yet"
+          "collecting": "Not enough data yet"
         }
       },
       "flow_solar_to_home": {
@@ -825,6 +892,9 @@
       },
       "flow_grid_to_battery": {
         "name": "Grid to battery energy"
+      },
+      "own_use_energy": {
+        "name": "Own use energy"
       },
       "battery_round_trip_efficiency": {
         "name": "Battery round-trip efficiency"
@@ -891,6 +961,72 @@
       },
       "calibration_delays_left": {
         "name": "Calibration delays left"
+      },
+      "pack_inverter_power": {
+        "name": "{pack} inverter power"
+      },
+      "unit_pack_inverter_power": {
+        "name": "Inverter power"
+      },
+      "pack_inverter_charge_power": {
+        "name": "{pack} inverter charging power"
+      },
+      "unit_pack_inverter_charge_power": {
+        "name": "Inverter charging power"
+      },
+      "pack_inverter_discharge_power": {
+        "name": "{pack} inverter discharging power"
+      },
+      "unit_pack_inverter_discharge_power": {
+        "name": "Inverter discharging power"
+      },
+      "pack_inverter_voltage_l1": {
+        "name": "{pack} inverter L1 voltage"
+      },
+      "unit_pack_inverter_voltage_l1": {
+        "name": "Inverter L1 voltage"
+      },
+      "pack_inverter_voltage_l2": {
+        "name": "{pack} inverter L2 voltage"
+      },
+      "unit_pack_inverter_voltage_l2": {
+        "name": "Inverter L2 voltage"
+      },
+      "pack_inverter_voltage": {
+        "name": "{pack} inverter line-to-line voltage"
+      },
+      "unit_pack_inverter_voltage": {
+        "name": "Inverter line-to-line voltage"
+      },
+      "pack_inverter_frequency": {
+        "name": "{pack} inverter frequency"
+      },
+      "unit_pack_inverter_frequency": {
+        "name": "Inverter frequency"
+      },
+      "pack_inverter_nominal_power": {
+        "name": "{pack} nominal inverter power"
+      },
+      "unit_pack_inverter_nominal_power": {
+        "name": "Nominal inverter power"
+      },
+      "pack_available_charge_power": {
+        "name": "{pack} available charging power"
+      },
+      "unit_pack_available_charge_power": {
+        "name": "Available charging power"
+      },
+      "pack_available_discharge_power": {
+        "name": "{pack} available discharging power"
+      },
+      "unit_pack_available_discharge_power": {
+        "name": "Available discharging power"
+      },
+      "pack_power_limiter": {
+        "name": "{pack} power limiting reason"
+      },
+      "unit_pack_power_limiter": {
+        "name": "Power limiting reason"
       }
     },
     "switch": {
@@ -975,6 +1111,9 @@
     "resume_refused": {
       "message": "The Powerwall didn't accept the resume. See the log for details."
     },
+    "battery_commands_not_granted": {
+      "message": "The Powerwall's firmware ({firmware}) doesn't allow battery commands from this integration's key; the gateway answered \"{reason}\". Settings changes still work."
+    },
     "off_grid_needs_v1r": {
       "message": "Going off-grid needs the signed (v1r) connection. Register a key in the integration's setup, or use the Tesla app."
     },
@@ -1025,9 +1164,6 @@
     },
     "history_already_imported": {
       "message": "{sensor} already has history from that time: it was imported before."
-    },
-    "pypowerwall_too_old": {
-      "message": "pypowerwall {found} is loaded in Home Assistant, but this integration needs {required} or newer. Another custom integration loaded the older one: remove it and restart Home Assistant."
     },
     "command_needs_v1r": {
       "message": "This needs the signed (v1r) connection to the gateway."
@@ -1458,6 +1594,10 @@
       "title": "Tesla stored a different tariff",
       "description": "The tariff was sent through {backend}, but the rates Tesla returns, or the times they apply, differ from the ones sent. Check the tariff in the Tesla app; this notice clears once Tesla shows the tariff sent."
     },
+    "battery_commands_not_granted": {
+      "title": "Powerwall firmware refuses battery commands",
+      "description": "Firmware {firmware} refuses battery dispatch and resume from this integration's key (\"operation not granted\"). Battery dispatch, the freeze buttons and charging or discharging to a level don't work until Tesla allows them again; settings changes aren't affected. This clears when a battery command is accepted again or the firmware changes."
+    },
     "powerwall_follower_hidden": {
       "title": "A Powerwall 3 is missing from the readings",
       "description": "{count} Powerwall 3 unit(s) on this gateway don't appear in the readings. On the signed connection, follower Powerwalls can't be reached over the home network: they are read over the Powerwall's own Wi-Fi only.\n\nIf Home Assistant can reach that Wi-Fi, set **Wi-Fi fallback address** to `192.168.91.1` (integration menu → **Reconfigure**). Power, energy and capacity totals already include every Powerwall; only the missing units' battery packs, temperatures and fans are absent. This clears by itself once they appear."
@@ -1523,7 +1663,7 @@
         "fwupdatesucceeded": "The last firmware update installed successfully",
         "baggr_a007_endofcharge": "Battery is full",
         "backfeedlimited": "Export to the grid is being limited (export setting or export limit)",
-        "chargeonlyfromsolaroverride": "Charging from the grid is not allowed; charging from solar only",
+        "chargeonlyfromsolaroverride": "Charging from the grid is allowed; the solar-only charging rule is overridden",
         "selfconsumptionreservedlimit": "Battery is at the backup reserve",
         "pch_a054_pwsdisabledmpptenableline": "The Powerwall's built-in solar inputs (MPPT) are off, normal when solar uses a separate inverter",
         "bms_a045_sw_soc_change": "Battery recalibrated its state of charge",
@@ -1563,14 +1703,26 @@
         "pws_a091_nvmmmigratestuck": "A memory migration in the Powerwall hasn't finished (seen after a firmware update)",
         "solarchargeonlylimited": "A charge was asked for, but only solar may charge the battery right now",
         "rampratelimited": "How fast the power may change is being limited (seen often while charging)",
-        "pws_a007_mcipvirrationalabc": "The Powerwall found its solar input readings (A–C) implausible (seen around sunrise)"
+        "pws_a007_mcipvirrationalabc": "The Powerwall found its solar input readings (A–C) implausible (seen around sunrise)",
+        "pws_a008_mcipvirrationaldef": "The Powerwall found its solar input readings (D–F) implausible",
+        "pws_a039_pvunavailable": "The Powerwall reported its solar inputs as unavailable (seen for a few seconds)",
+        "pch_a032_invlostcurrentcontrol": "The Powerwall's inverter reported that it lost control of its current",
+        "pws_a088_afcisvmbaselinearc": "The Powerwall's arc-fault detector reported an arc in its baseline measurement",
+        "pws_a083_afcisvmtriggered": "The Powerwall's arc-fault detector was triggered",
+        "pws_a067_afciearlywarning": "The Powerwall's arc-fault detector raised an early warning",
+        "pws_a068_afcilatewarning": "The Powerwall's arc-fault detector raised a late warning",
+        "pws_a011_afcifaultdata1": "Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts)",
+        "pws_a022_afcifaultdata2": "Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts)",
+        "pws_a023_afcifaultdata3": "Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts)",
+        "pws_a026_afcifaultdata6": "Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts)",
+        "pws_a010_afcifault": "The Powerwall's arc-fault detector reported a fault"
       }
     },
     "alert_short": {
       "options": {
         "fwupdatesucceeded": "Firmware update succeeded",
         "backfeedlimited": "Export limited",
-        "chargeonlyfromsolaroverride": "Solar-only charging",
+        "chargeonlyfromsolaroverride": "Grid charging allowed",
         "selfconsumptionreservedlimit": "At backup reserve",
         "pch_a054_pwsdisabledmpptenableline": "Built-in solar inputs off",
         "bms_a045_sw_soc_change": "Charge level recalibrated",
@@ -1609,7 +1761,19 @@
         "pws_a091_nvmmmigratestuck": "Memory migration unfinished",
         "solarchargeonlylimited": "Charge limited to solar",
         "rampratelimited": "Power ramp limited",
-        "pws_a007_mcipvirrationalabc": "Solar readings implausible"
+        "pws_a007_mcipvirrationalabc": "Solar readings implausible",
+        "pws_a008_mcipvirrationaldef": "Solar readings implausible (D–F)",
+        "pws_a039_pvunavailable": "Solar inputs unavailable",
+        "pch_a032_invlostcurrentcontrol": "Inverter lost current control",
+        "pws_a088_afcisvmbaselinearc": "Arc-fault baseline arc",
+        "pws_a083_afcisvmtriggered": "Arc-fault detector triggered",
+        "pws_a067_afciearlywarning": "Arc-fault early warning",
+        "pws_a068_afcilatewarning": "Arc-fault late warning",
+        "pws_a011_afcifaultdata1": "Arc-fault data 1",
+        "pws_a022_afcifaultdata2": "Arc-fault data 2",
+        "pws_a023_afcifaultdata3": "Arc-fault data 3",
+        "pws_a026_afcifaultdata6": "Arc-fault data 6",
+        "pws_a010_afcifault": "Arc-fault detector fault"
       }
     },
     "logbook": {

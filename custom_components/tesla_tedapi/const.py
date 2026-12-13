@@ -96,10 +96,11 @@ CONF_FULL_PASSWORD_LOGIN = "full_password_login"
 # sticker password (an owner or installer changed it). Empty: derived from the
 # sticker password (its last 5 characters, or all of it).
 CONF_CUSTOMER_PASSWORD = "customer_password"
-# The oldest pypowerwall this version works with: the same as the lower
-# bound in manifest.json (a test keeps them in step).
-MIN_PYPOWERWALL = (0, 26, 0)
-
+# False: the signed connection never logs in as the customer (2.10.0, #23),
+# for a gateway that refuses the login. It then runs on the key and the
+# gateway's DIN alone, and the gateway doesn't give its energy counters.
+# Not saved while the login is used.
+CONF_CUSTOMER_LOGIN = "customer_login"
 # Cloud backups: a Tesla account signed in here (Owner API), or a Fleet API
 # sign-in made here (Tesla Fleet with the user's own developer app, or
 # Teslemetry).
@@ -146,6 +147,11 @@ def cloud_choice(data: Mapping[str, Any], options: Mapping[str, Any]) -> str:
 # Connection modes
 MODE_WIFI = "wifi"
 MODE_V1R = "v1r"
+# No local connection (2.10.0): readings and settings through Tesla's cloud
+# only, for a Powerwall Home Assistant can't reach on the network.
+MODE_CLOUD = "cloud"
+# Reconfigure: stop using the local connection of an entry with a sign-in.
+CONF_CLOUD_ONLY = "cloud_only"
 
 # How the latest reading reached Home Assistant (the Connection path sensor):
 # the signed connection, its Wi-Fi fallback address, the Wi-Fi password
@@ -175,7 +181,8 @@ RSA_PUBLIC_KEY_FILE = "tedapi_rsa_public.der"
 RSA_KEY_FILE_FORMAT = "tedapi_rsa_private_{}.pem"
 RSA_PUBLIC_KEY_FILE_FORMAT = "tedapi_rsa_public_{}.der"
 KEY_NAME_LENGTH = 12
-# pypowerwall's cloud-mode token cache and site pin, in the entry's folder.
+# The Owner API token cache and site pin, in the entry's folder (the files
+# pypowerwall's cloud mode uses, kept so an update needs no new sign-in).
 AUTH_FILE = ".pypowerwall.auth"
 SITE_FILE = ".pypowerwall.site"
 
@@ -186,7 +193,7 @@ OPERATION_MODES = ("self_consumption", "backup", "autonomous")
 GRID_EXPORT_MODES = ("battery_ok", "pv_only", "never")
 # The gateway sometimes drops settings from its own config (seen hourly on
 # Powerwall 3 firmware 26.x while the Tesla cloud keeps them). Setting key ->
-# (site_info field, the value pypowerwall reports while the field is missing).
+# (site_info field, the value the client reports while the field is missing).
 DROPPABLE_SETTINGS = {
     "grid_export": ("customer_preferred_export_rule", "battery_ok"),
     "grid_charging": ("disallow_charge_from_grid_with_solar_installed", True),
@@ -213,8 +220,8 @@ CLOUD_RESERVE_CAP = 80
 # The Owner API access token (8 hours) is renewed when it has less than this
 # left at a cloud read, before Tesla answers HTTP 401 for it. More than
 # CLOUD_CHECK_SECONDS, so the hourly check renews it in time; a failed renewal
-# is tried again after OWNER_RENEW_RETRY_SECONDS (pypowerwall's own refresh on
-# 401 stays as the fallback).
+# is tried again after OWNER_RENEW_RETRY_SECONDS (the refresh on HTTP 401
+# stays as the fallback).
 OWNER_RENEW_SECONDS = 4500
 OWNER_RENEW_RETRY_SECONDS = 300
 # Storm Watch and other cloud-only values from the Owner API are read this
@@ -246,6 +253,8 @@ TARIFF_PENDING_MAX = 8
 # often, and right after one is started or cancelled here.
 BACKUP_EVENTS_SECONDS = 300
 MAX_BACKUP_MAX_MINUTES = 2880
+# How long the Start max backup button holds the battery full (24 hours).
+MAX_BACKUP_BUTTON_MINUTES = 1440
 # Consecutive failures before asking the user to sign in or re-register.
 CLOUD_AUTH_FAILURES = 3
 KEY_REFUSED_POLLS = 10
@@ -279,6 +288,10 @@ DISPATCH_MAX_SECONDS = 86400
 DISPATCH_CHUNK_SECONDS = 120
 DISPATCH_RENEW_SECONDS = 30
 DISPATCH_MAX_FAILURES = 3
+# The gateway's status code for a command its firmware doesn't let this key
+# send (permission denied): battery dispatch and resume on Powerwall 3
+# firmware 27.2.0 (#52).
+GATEWAY_NOT_GRANTED = 7
 # A dispatch is only renewed while the battery level is fresher than this (s),
 # or than 2.5 polling intervals if that's longer: its limits are checked
 # against it. Once the last command has run out (DISPATCH_CHUNK_SECONDS
@@ -301,6 +314,11 @@ EVENT_DISPATCH_ENDED = f"{DOMAIN}_dispatch_ended"
 # Go off-grid: the longest run, how long to wait for the grid contactor to
 # move after a command (it takes about 30 s), and how often to look meanwhile.
 OFF_GRID_MAX_MINUTES = 1440
+# The Go off-grid button: reconnect after this long, or when the battery
+# falls to this level (the backup reserve, if that is higher). A press at
+# or below that level is refused.
+OFF_GRID_BUTTON_MINUTES = 60
+OFF_GRID_BUTTON_MIN_SOC = 30
 CONTACTOR_WAIT_SECONDS = 90
 CONTACTOR_POLL_SECONDS = 5
 # An automatic reconnect that fails is tried again this often.
@@ -349,11 +367,15 @@ SERVICE_REMOVE_KEY = "remove_registered_key"
 SERVICE_FREEZE = "freeze_battery"
 ATTR_DIRECTION = "direction"
 ATTR_LIMIT_KW = "limit_kw"
+# Largest site limit the set_site_limit action and the limit numbers take.
+SITE_LIMIT_MAX_KW = 10000
 ATTR_DELAY_HOURS = "delay_hours"
 ATTR_FINGERPRINT = "fingerprint"
 # The longest calibration delay the action sends (hours). The gateway's own
 # limit isn't documented.
 CALIBRATION_DELAY_MAX_HOURS = 168
+# How long the Delay battery calibration button postpones it.
+CALIBRATION_BUTTON_HOURS = 24
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 ATTR_POWER_WATTS = "power_watts"

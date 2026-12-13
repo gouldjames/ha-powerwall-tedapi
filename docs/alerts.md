@@ -2,6 +2,8 @@
 
 The gateway reports status and fault codes such as `SystemConnectedToGrid`, `BackfeedLimited` or `BatteryFault`. Tesla doesn't document them, so the integration has a built-in list that gives each known code a plain-language description (in Home Assistant's language) and a severity. A code it doesn't know is shown by its raw name as a `notice`.
 
+Alerts come from the gateway itself, so a [cloud-only](setup.md#d-cloud-only-no-local-connection) entry has none of the alert entities.
+
 ## Severities
 
 | Severity | Meaning | Do I need to act? |
@@ -65,6 +67,7 @@ Now and then the Powerwall calibrates its battery's charge level. It runs the ba
 - **Battery calibrating** (binary sensor) is on while a calibration runs, and while one postponed in the Tesla app waits. Its attributes say when it started, and when and how the last one ended.
 - The alert is `CalibrationRequested`, a status alert. On a Powerwall 3 it appears as the calibration starts, not ahead of it; some firmware also reports `BatteryCalibration`.
 - The **[Calibration alert](automations.md#blueprints)** blueprint sends a notification with a button to postpone it. The Tesla app can postpone it too.
+- The **Delay battery calibration** button postpones it by 24 hours. It's available while **Battery calibrating** is on and a delay is left.
 - Postponing can't be undone, and only a limited number of postponements is allowed: see [`delay_battery_calibration`](actions.md#tesla_tedapidelay_battery_calibration).
 
 ## Known codes
@@ -75,7 +78,7 @@ Now and then the Powerwall calibrates its battery's charge level. It runs the ba
 | `FWUpdateSucceeded` | status | Firmware update succeeded | The last firmware update installed successfully |
 | `BAGGR_a007_EndOfCharge` | status | Battery is full | Battery is full |
 | `BackfeedLimited` | status | Export limited | Export to the grid is being limited (export setting or export limit) |
-| `ChargeOnlyFromSolarOverride` | status | Solar-only charging | Charging from the grid is not allowed; charging from solar only |
+| `ChargeOnlyFromSolarOverride` | status | Grid charging allowed | Charging from the grid is allowed; the solar-only charging rule is overridden |
 | `SolarChargeOnlyLimited` | status | Charge limited to solar | A charge was asked for, but only solar may charge the battery right now |
 | `SelfConsumptionReservedLimit` | status | At backup reserve | Battery is at the backup reserve |
 | `RampRateLimited` | status | Power ramp limited | How fast the power may change is being limited (seen often while charging) |
@@ -98,6 +101,17 @@ Now and then the Powerwall calibrates its battery's charge level. It runs the ba
 | `BMS_a083_Nvram_Filecache` | notice | Battery data cache problem | Battery management reported a problem with its stored-data cache (seen after a firmware update) |
 | `PWS_a091_NvmmMigrateStuck` | notice | Memory migration unfinished | A memory migration in the Powerwall hasn't finished (seen after a firmware update) |
 | `PWS_a007_MciPvIrrationalABC` | notice | Solar readings implausible | The Powerwall found its solar input readings (A–C) implausible (seen around sunrise) |
+| `PWS_a008_MciPvIrrationalDEF` | notice | Solar readings implausible (D–F) | The Powerwall found its solar input readings (D–F) implausible |
+| `PWS_a039_PvUnavailable` | notice | Solar inputs unavailable | The Powerwall reported its solar inputs as unavailable (seen for a few seconds) |
+| `PCH_a032_invLostCurrentControl` | notice | Inverter lost current control | The Powerwall's inverter reported that it lost control of its current |
+| `PWS_a088_AfciSvmBaselineArc` | notice | Arc-fault baseline arc | The Powerwall's arc-fault detector reported an arc in its baseline measurement |
+| `PWS_a083_AfciSvmTriggered` | notice | Arc-fault detector triggered | The Powerwall's arc-fault detector was triggered |
+| `PWS_a067_AfciEarlyWarning` | notice | Arc-fault early warning | The Powerwall's arc-fault detector raised an early warning |
+| `PWS_a068_AfciLateWarning` | notice | Arc-fault late warning | The Powerwall's arc-fault detector raised a late warning |
+| `PWS_a011_AfciFaultData1` | notice | Arc-fault data 1 | Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts) |
+| `PWS_a022_AfciFaultData2` | notice | Arc-fault data 2 | Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts) |
+| `PWS_a023_AfciFaultData3` | notice | Arc-fault data 3 | Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts) |
+| `PWS_a026_AfciFaultData6` | notice | Arc-fault data 6 | Detail data from the Powerwall's arc-fault detector (seen together with other arc-fault alerts) |
 | `IslandChecksFailed` | warning | Backup check failed | Backup readiness check failed (normal for a few minutes when the battery fills or after a restart) |
 | `BatteryComms` | warning | Battery comms lost | The gateway can't communicate with a battery |
 | `PVInverterComms` | warning | Solar inverter comms lost | Lost communication with the solar inverter |
@@ -108,6 +122,7 @@ Now and then the Powerwall calibrates its battery's charge level. It runs the ba
 | `PCH_a055_pwsDisabledDcdcEnableLine` | warning | DC-DC converter disabled | Battery DC-DC converter is disabled |
 | `PWS_a014_HvpNotActive` | warning | Battery controller inactive | Battery high-voltage controller is not active |
 | `PWS_a021_HvpMia` | warning | Battery controller not responding | Battery high-voltage controller is not responding |
+| `PWS_a010_AfciFault` | warning | Arc-fault detector fault | The Powerwall's arc-fault detector reported a fault |
 | `BAGGR_a005_NumBatteriesExpectedMismatch` | warning | Battery packs missing | Fewer battery packs found than expected |
 | `BMS_a037_SW_NVRAM_Config_Error` | warning | Battery settings error | Battery management settings could not be read |
 | `BatteryFault` | fault | Battery fault | Battery fault |

@@ -403,16 +403,57 @@ async def test_gateway_alerts_survive_partial_alert_lists(hass: HomeAssistant, f
         ("raised", "SystemIslandedActive"), ("cleared", "SystemConnectedToGrid")]
 
 
-async def test_alerts_without_vitals_on_a_connection_without_tedapi(hass: HomeAssistant, fake_powerwall) -> None:
-    """pypowerwall's plain local mode has no vitals on current firmware: its
-    alert list (from /api/solar_powerwall and the grid status) is used."""
+async def test_gateway_alerts_survive_a_reading_without_the_gateways_own(
+        hass: HomeAssistant, fake_powerwall, freezer) -> None:
+    """On 12-05 a reading 5 s after a settings write came with part of the
+    gateway's data missing: vitals and the grid status were there, the
+    gateway's own block listed no alert. No data, until a second reading
+    says the same."""
     entry = await _setup(hass, V1R)
     coordinator = entry.runtime_data.coordinator
-    local(fake_powerwall).tedapi_mode = "off"
-    fake_powerwall.alert_list = ["SystemConnectedToGrid", "PVInverterComms"]
-    with patch.object(FakePowerwall, "vitals", lambda self: {}):
-        await _refresh(hass, entry)
-    assert [(c.kind, c.name) for c in coordinator.alert_changes] == [("raised", "PVInverterComms")]
+    alerts_id = _eid(hass, "sensor", "alerts")
+    real = FakePowerwall.vitals
+    own = ["FWUpdateSucceeded", "SelfConsumptionReservedLimit"]
+
+    async def read(gateway: list[str], after: int = 13) -> None:
+        def vitals(self):
+            return {**real(self), "STSTSM--1232100-00-E--TG0123456789AB": {
+                "STSTSM-Location": "Gateway", "alerts": gateway}}
+
+        freezer.tick(timedelta(seconds=after))
+        # pypowerwall's list: the vitals blocks' alerts and the grid status's.
+        fake_powerwall.alert_list = ["SystemConnectedToGrid", "PCH_a054", *gateway]
+        with patch.object(FakePowerwall, "vitals", vitals):
+            await _refresh(hass, entry)
+
+    await read(own)
+    since = dict(coordinator.alerts.since)
+    assert set(since) == {"SystemConnectedToGrid", "PCH_a054", *own}
+    # The partial reading, and the full one after it.
+    await read([])
+    assert coordinator.alert_changes == []
+    assert hass.states.get(alerts_id).state == "4"
+    await read(own)
+    assert coordinator.alert_changes == []
+    assert coordinator.alerts.since == since
+    # One of them clears: at once.
+    await read(["FWUpdateSucceeded"])
+    assert [(c.kind, c.name) for c in coordinator.alert_changes] == [("cleared", "SelfConsumptionReservedLimit")]
+    # The last one too: not at the first reading without it, nor at a refresh
+    # seconds later (pypowerwall may answer that from its cache).
+    await read([])
+    await read([], after=2)
+    assert coordinator.alert_changes == []
+    assert hass.states.get(alerts_id).state == "3"
+    await read([])
+    assert [(c.kind, c.name) for c in coordinator.alert_changes] == [("cleared", "FWUpdateSucceeded")]
+    assert hass.states.get(alerts_id).state == "2"
+    # A gateway that lists none stays read, and its next alert shows at once.
+    await read([])
+    assert coordinator.alert_changes == []
+    await read(["BackfeedLimited"])
+    assert [(c.kind, c.name) for c in coordinator.alert_changes] == [("raised", "BackfeedLimited")]
+    assert coordinator.alerts.since["PCH_a054"] == since["PCH_a054"]
 
 
 async def test_vitals_alerts_kept_when_the_alert_read_misses_them(hass: HomeAssistant, fake_powerwall) -> None:

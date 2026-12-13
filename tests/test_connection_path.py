@@ -122,7 +122,7 @@ async def test_key_refused_reads_over_wifi_read_only(hass: HomeAssistant, fake_p
         await _refresh(hass, entry)
     assert _path(hass).state == "wifi_password"
     assert hass.states.get(_eid(hass, "sensor", "battery_level")).state == "50.0"
-    readonly = [p for p in fake_powerwall.instances if p.tedapi_mode == "wifi"]
+    readonly = [p for p in fake_powerwall.instances if p.tedapi_mode == "full"]
     assert len(readonly) == 1  # kept between polls
     assert readonly[0].kwargs["host"] == "192.168.91.1"
     assert "rsa_key_path" not in readonly[0].kwargs
@@ -152,7 +152,7 @@ async def test_no_read_only_without_an_address_on_the_powerwalls_wifi(hass: Home
     fake_powerwall.fail_signed = True
     await _refresh(hass, entry)
     assert _path(hass).state == "none"
-    assert not [p for p in fake_powerwall.instances if p.tedapi_mode == "wifi"]
+    assert not [p for p in fake_powerwall.instances if p.tedapi_mode == "full"]
 
 
 async def test_no_read_only_when_the_password_is_refused(hass: HomeAssistant, fake_powerwall,
@@ -162,7 +162,7 @@ async def test_no_read_only_when_the_password_is_refused(hass: HomeAssistant, fa
     fake_gateway.password = "ABCDE99999"
     await _refresh(hass, entry)
     assert _path(hass).state == "none"
-    assert not [p for p in fake_powerwall.instances if p.tedapi_mode == "wifi"]
+    assert not [p for p in fake_powerwall.instances if p.tedapi_mode == "full"]
 
 
 async def test_read_only_that_fails_too(hass: HomeAssistant, fake_powerwall) -> None:

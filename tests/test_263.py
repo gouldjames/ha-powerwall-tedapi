@@ -4,10 +4,10 @@ produced (external inverters)."""
 from __future__ import annotations
 
 import json
-import logging
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from aiopytedapi import GatewayRejectedError
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -122,9 +122,8 @@ async def test_refused_dispatch_shows_the_gateways_reason(hass: HomeAssistant, f
     await _setup(hass, V1R)
 
     def refuse(power, seconds):
-        # What pypowerwall logs (and returns None) when the gateway refuses.
-        logging.getLogger("pypowerwall.tedapi.tedapi_v1r").error(
-            "Battery dispatch rejected: %s (status code %s)", "power out of range", 11)
+        # What the client raises when the gateway refuses.
+        raise GatewayRejectedError(11, "power out of range")
 
     local(fake_powerwall).dispatch_battery_power = refuse
     with pytest.raises(HomeAssistantError) as err:
@@ -132,9 +131,7 @@ async def test_refused_dispatch_shows_the_gateways_reason(hass: HomeAssistant, f
                                        {"power_watts": 9000, "duration_seconds": 60}, blocking=True)
     assert err.value.translation_key == "dispatch_refused_reason"
     assert err.value.translation_placeholders == {
-        "reason": "Battery dispatch rejected: power out of range (status code 11)"}
-    # The handler is gone afterwards.
-    assert not any(type(h).__name__ == "_PypowerwallErrors" for h in logging.getLogger("pypowerwall").handlers)
+        "reason": "GatewayRejectedError: gateway returned error 11: power out of range"}
 
 
 # ---- solar inputs that never produced ----
@@ -186,8 +183,11 @@ def test_noise_is_not_use() -> None:
 
     assert not _input_in_use({"power": 1, "voltage": 15, "state": "Pv_Standby"})
     assert _input_in_use({"power": 25, "voltage": 15, "state": "Pv_Standby"})
-    assert _input_in_use({"power": 0, "voltage": 300, "state": "Pv_Standby"})
-    assert _input_in_use({"power": 0, "voltage": 0, "state": "PV_Active"})
+    # 2.10.0: only the power counts. A voltage or a state without it came
+    # and went on inputs with nothing connected, and so did their sensors.
+    assert not _input_in_use({"power": 0, "voltage": 300, "state": "Pv_Standby"})
+    assert not _input_in_use({"power": 0, "voltage": 0, "state": "PV_Active"})
+    assert not _input_in_use({"power": None, "voltage": None, "state": None})
 
 
 def _eid(hass: HomeAssistant, key: str) -> str | None:

@@ -1,41 +1,29 @@
-"""The local pypowerwall client: its arguments, and the check that the
-pypowerwall loaded in Home Assistant can take them (another custom
-integration's older pypowerwall let setup pass and every poll fail)."""
+"""The local client: its arguments, and aiopytedapi's Powerwall called from
+the coordinator's worker threads (2.10.0: it replaced pypowerwall)."""
 from __future__ import annotations
 
-import json
-import logging
-import os
-from pathlib import Path
-import re
+import asyncio
+import inspect
 from unittest.mock import patch
 
-from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
+import aiopytedapi
+from aiopytedapi import KeyNotAuthorizedError, KeyPendingVerificationError
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.tesla_tedapi import client, config_flow
-from custom_components.tesla_tedapi.const import DOMAIN, MIN_PYPOWERWALL
+from custom_components.tesla_tedapi.const import DOMAIN
 
-from .conftest import DIN, FakePowerwall, local
+from .conftest import DIN, REAL_LOAD_KEY, local
 
 PWD = "ABCDE12345"
 V1R = {"connection_mode": "v1r", "host": "192.168.1.50", "wifi_host": "192.168.91.1",
        "rsa_key_path": "/tmp/key.pem", "gw_pwd": PWD, "scan_interval": 30}
-UNEXPECTED = "Powerwall.__init__() got an unexpected keyword argument 'wifi_v1r_fallback'"
-
-
-class Powerwall021:
-    """pypowerwall 0.21's client arguments: no wifi_v1r_fallback."""
-
-    def __init__(self, host="", password="", email="nobody@nowhere.com",  # noqa: PLR0913, PLR0917
-                 timezone="America/Los_Angeles",
-                 pwcacheexpire=5, timeout=5, poolmaxsize=10, cloudmode=False, siteid=None, authpath="",
-                 authmode="cookie", cachefile=".powerwall", fleetapi=False, auto_select=False,
-                 retry_modes=False, gw_pwd=None, rsa_key_path=None, wifi_host=None, failover=True) -> None:
-        raise AssertionError("not connected in these tests")
+CONFIG = {"vin": DIN, "default_real_mode": "self_consumption",
+          "site_info": {"backup_reserve_percent": 24.0, "customer_preferred_export_rule": "pv_only",
+                        "disallow_charge_from_grid_with_solar_installed": True}}
 
 
 async def _setup(hass: HomeAssistant, data: dict) -> MockConfigEntry:
@@ -46,133 +34,148 @@ async def _setup(hass: HomeAssistant, data: dict) -> MockConfigEntry:
     return entry
 
 
-def test_minimum_matches_the_manifest() -> None:
-    manifest = json.loads((Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json")
-                          .read_text(encoding="utf-8"))
-    requirement = next(r for r in manifest["requirements"] if r.startswith("pypowerwall"))
-    assert client.release(re.search(r">=\s*([\d.]+)", requirement).group(1)) == MIN_PYPOWERWALL
-    assert client.required() == ".".join(str(n) for n in MIN_PYPOWERWALL)
+def _key_file(tmp_path) -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
 
-
-def test_release() -> None:
-    assert client.release("0.25.0") == (0, 25, 0)
-    assert client.release("0.25.1rc2+local.7") == (0, 25, 1)
-    assert client.release("0.21.0") < MIN_PYPOWERWALL
-    assert client.release(None) == () < MIN_PYPOWERWALL
+    path = tmp_path / "key.pem"
+    path.write_bytes(rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()))
+    return str(path)
 
 
 def test_local_kwargs() -> None:
-    folder = os.path.dirname(client.__file__)
     # Signed, with a Wi-Fi fallback at another address: fail over to it.
-    kwargs = client.local_kwargs("v1r", "192.168.1.50", PWD, "/k.pem", "UTC", wifi_host="192.168.91.1",
-                                 cache_seconds=5)
+    kwargs = client.local_kwargs("v1r", "192.168.1.50", PWD, "/k.pem", wifi_host="192.168.91.1", cache_seconds=5)
     assert kwargs == {
-        "host": "192.168.1.50", "password": "", "email": "", "timezone": "UTC", "auto_select": True,
-        "failover": True, "authpath": folder, "pwcacheexpire": 5, "gw_pwd": PWD, "rsa_key_path": "/k.pem",
+        "host": "192.168.1.50", "password": "", "cache_seconds": 5, "gw_pwd": PWD, "rsa_key_path": "/k.pem",
         "wifi_host": "192.168.91.1", "wifi_v1r_fallback": True}
     # The connection check answers for the gateway address alone.
-    check = client.local_kwargs("v1r", "192.168.1.50", PWD, "/k.pem", "UTC", wifi_host="192.168.91.1",
-                                fallback=False)
-    assert check["failover"] is False and "wifi_host" not in check and "wifi_v1r_fallback" not in check
-    assert "pwcacheexpire" not in check
+    check = client.local_kwargs("v1r", "192.168.1.50", PWD, "/k.pem", wifi_host="192.168.91.1", fallback=False)
+    assert "wifi_host" not in check and "wifi_v1r_fallback" not in check and "cache_seconds" not in check
     # A Backup Gateway 1 logs in with the full password (signed only).
-    assert client.local_kwargs("v1r", "h", PWD, "/k.pem", "UTC", full_login=True)["password"] == PWD
-    assert client.local_kwargs("wifi", "h", PWD, "", "UTC", full_login=True)["password"] == ""
+    assert client.local_kwargs("v1r", "h", PWD, "/k.pem", full_login=True)["password"] == PWD
+    assert client.local_kwargs("wifi", "h", PWD, "", full_login=True)["password"] == ""
     # Signed over the Powerwall's own Wi-Fi: followers are read there, no failover.
-    own = client.local_kwargs("v1r", "192.168.91.1", PWD, "/k.pem", "UTC")
-    assert own["wifi_host"] == "192.168.91.1" and own["failover"] is False and "wifi_v1r_fallback" not in own
-    assert "wifi_host" not in client.local_kwargs("v1r", "192.168.91.1", "", "/k.pem", "UTC")
-    assert "gw_pwd" not in client.local_kwargs("v1r", "h", "", "/k.pem", "UTC")
+    own = client.local_kwargs("v1r", "192.168.91.1", PWD, "/k.pem")
+    assert own["wifi_host"] == "192.168.91.1" and "wifi_v1r_fallback" not in own
+    assert "wifi_host" not in client.local_kwargs("v1r", "192.168.91.1", "", "/k.pem")
+    assert "gw_pwd" not in client.local_kwargs("v1r", "h", "", "/k.pem")
     # Password only: no key, no fallback.
-    wifi = client.local_kwargs("wifi", "192.168.91.1", PWD, "/k.pem", "UTC", wifi_host="10.0.0.2")
+    wifi = client.local_kwargs("wifi", "192.168.91.1", PWD, "/k.pem", wifi_host="10.0.0.2")
     assert wifi["gw_pwd"] == PWD and not {"rsa_key_path", "wifi_host", "wifi_v1r_fallback"} & set(wifi)
-    assert client.local_kwargs("wifi", "h", "", "", "UTC")["gw_pwd"] == ""
-    assert {"wifi_v1r_fallback", "wifi_host", "rsa_key_path", "pwcacheexpire"} <= client.ARGUMENTS
+    assert client.local_kwargs("wifi", "h", "", "")["gw_pwd"] == ""
 
 
-def test_ensure_supported(fake_powerwall) -> None:
-    client.ensure_supported()  # the pypowerwall the tests run with
-    with patch("pypowerwall.version", "0.21.0"), pytest.raises(client.ClientTooOld) as info:
-        client.ensure_supported()
-    assert info.value.found == "0.21.0" and info.value.missing == ()
-    assert "0.21.0" in str(info.value) and client.required() in str(info.value)
-    # The version says enough, but the client doesn't take an argument.
-    with patch("pypowerwall.Powerwall", Powerwall021), pytest.raises(client.ClientTooOld) as info:
-        client.ensure_supported()
-    assert info.value.missing == ("wifi_v1r_fallback",) and "wifi_v1r_fallback" in str(info.value)
-
-
-def test_probe_checks_the_client_first(tmp_path, fake_powerwall) -> None:
-    with patch("pypowerwall.version", "0.21.0"), pytest.raises(client.ClientTooOld):
-        config_flow._probe("v1r", "h", "", str(tmp_path / "missing.pem"), "UTC")
+def test_the_library_has_every_call_and_argument() -> None:
+    """The tests run against a fake: what the integration calls and passes
+    must exist in the aiopytedapi the manifest asks for."""
+    for name in client.CALLS:
+        assert inspect.iscoroutinefunction(getattr(aiopytedapi.Powerwall, name)), name
+    takes = set(inspect.signature(aiopytedapi.Powerwall.__init__).parameters)
+    every = client.local_kwargs("v1r", "host", "password", "key", full_login=True, wifi_host="wifi", cache_seconds=1)
+    assert set(every) - {"rsa_key_path"} <= takes and "key" in takes
+    assert "confirm" in inspect.signature(aiopytedapi.Powerwall.go_off_grid).parameters
+    assert "duration_seconds" in inspect.signature(aiopytedapi.Powerwall.schedule_max_backup).parameters
 
 
 async def test_the_connection_check_and_polling_use_the_same_arguments(
         hass: HomeAssistant, fake_powerwall, tmp_path) -> None:
     key = tmp_path / "k.pem"
     key.write_text("x")
-    await hass.async_add_executor_job(config_flow._probe, "v1r", "192.168.1.50", PWD, str(key), "UTC")
+    await hass.async_add_executor_job(config_flow._probe, hass, "v1r", "192.168.1.50", PWD, str(key))
     checked = dict(local(fake_powerwall).kwargs)
     entry = await _setup(hass, {**V1R, "rsa_key_path": str(key)})
     assert entry.state is ConfigEntryState.LOADED
     polled = dict(local(fake_powerwall).kwargs)
     # Polling adds its cache time and the Wi-Fi fallback; nothing else differs.
-    extra = {"pwcacheexpire", "wifi_host", "wifi_v1r_fallback"}
-    assert set(polled) - set(checked) == extra and set(checked) <= set(polled)
-    different = {k for k in checked if checked[k] != polled[k]}
-    assert "failover" in different and different <= {"failover", "timezone"}
-    assert set(polled) <= client.ARGUMENTS | {"cloudmode"}
+    assert set(polled) - set(checked) == {"cache_seconds", "wifi_host", "wifi_v1r_fallback"}
+    assert all(checked[k] == polled[k] for k in checked)
 
 
-async def test_setup_stops_on_an_older_pypowerwall(hass: HomeAssistant, fake_powerwall, caplog) -> None:
-    with patch("pypowerwall.version", "0.21.0"), caplog.at_level(logging.ERROR):
-        entry = await _setup(hass, V1R)
-    # An error, not a retry: only a restart without the other integration helps.
-    assert entry.state is ConfigEntryState.SETUP_ERROR
-    assert "pypowerwall 0.21.0 is loaded" in caplog.text
-    assert [p for p in fake_powerwall.instances if p.mode == "local"] == []
+async def test_calls_run_on_the_event_loop_and_wait(hass: HomeAssistant, fake_powerwall) -> None:
+    pw = await hass.async_add_executor_job(
+        lambda: client.LocalPowerwall(hass, **client.local_kwargs("v1r", "192.168.1.50", PWD, "/k.pem")))
+    assert pw.tedapi_mode == "v1r" and pw.lan_failed is False and pw.key_refused is False
+    assert await hass.async_add_executor_job(pw.din) == DIN
+    assert await hass.async_add_executor_job(pw.poll, "/api/meters/aggregates")
+    assert (await hass.async_add_executor_job(pw.get_config))["site_info"]["backup_reserve_percent"] == 24.0
+    # Never from the event loop itself, and only the calls the integration makes.
+    with pytest.raises(RuntimeError, match="worker thread"):
+        pw.din()
+    with pytest.raises(AttributeError):
+        pw.set_operation  # noqa: B018
+
+    # The gateway refuses the key: remembered for the failure's cause.
+    fake_powerwall.v1r_flags = {"key_unknown": True, "pending_verification": False}
+    with pytest.raises(KeyNotAuthorizedError):
+        await hass.async_add_executor_job(pw.level)
+    assert pw.key_refused is True
 
 
-async def test_the_flow_stops_on_an_older_pypowerwall(hass: HomeAssistant, fake_powerwall) -> None:
-    with patch("pypowerwall.version", "0.21.0"):
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    assert result["type"] is FlowResultType.ABORT and result["reason"] == "pypowerwall_too_old"
-    assert result["description_placeholders"] == {"found": "0.21.0", "required": client.required()}
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    assert result["type"] is FlowResultType.MENU
+async def test_a_key_waiting_for_confirmation_is_a_refused_key(hass: HomeAssistant, fake_powerwall) -> None:
+    pw = await hass.async_add_executor_job(
+        lambda: client.LocalPowerwall(hass, **client.local_kwargs("v1r", "192.168.1.50", PWD, "/k.pem")))
+    fake_powerwall.v1r_flags = {"key_unknown": False, "pending_verification": True}
+    with pytest.raises(KeyPendingVerificationError):
+        await hass.async_add_executor_job(pw.get_config)
+    assert pw.key_refused is True
 
 
-async def test_reconfigure_stops_on_an_older_pypowerwall(hass: HomeAssistant, fake_powerwall) -> None:
-    entry = await _setup(hass, V1R)
-    result = await entry.start_reconfigure_flow(hass)
-    assert result["step_id"] == "reconfigure"
-    with patch("pypowerwall.version", "0.21.0"):
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-            "host": "192.168.1.50", "gw_pwd": PWD, "rsa_key_path": "/tmp/key.pem"})
-    assert result["type"] is FlowResultType.ABORT and result["reason"] == "pypowerwall_too_old"
-    assert result["description_placeholders"] == {"found": "0.21.0", "required": client.required()}
+async def test_a_gateway_that_never_answers_times_out(hass: HomeAssistant, fake_powerwall) -> None:
+    pw = await hass.async_add_executor_job(
+        lambda: client.LocalPowerwall(hass, **client.local_kwargs("wifi", "192.168.91.1", PWD, "")))
+    cancelled = []
+
+    async def hang(self, force: bool = False):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.append(1)
+            raise
+
+    with patch.object(type(pw._pw), "get_config", hang), patch.object(client, "RUN_TIMEOUT", 0.05), \
+            pytest.raises(TimeoutError):
+        await hass.async_add_executor_job(pw.get_config)
+    await asyncio.sleep(0)
+    assert cancelled == [1]  # the request is given up, not left running
+    assert pw.key_refused is False
 
 
-async def test_a_client_mismatch_is_not_a_refused_key(hass: HomeAssistant, fake_powerwall, caplog) -> None:
-    """The client refusing its own arguments says nothing about the key:
-    logged once, and no request to set up access again."""
-    entry = await _setup(hass, V1R)
-    coordinator = entry.runtime_data.coordinator
-    coordinator._pw = None
+async def test_with_the_library_itself(hass: HomeAssistant, tmp_path) -> None:
+    """aiopytedapi's own Powerwall behind the client (its requests to the
+    gateway replaced): the arguments are taken, a key file is read, and the
+    calls give what the coordinator reads."""
+    written = []
 
-    def refuse(self, *args, **kwargs):
-        raise TypeError(UNEXPECTED)
+    async def get_config(self):
+        return CONFIG
 
-    with patch.object(FakePowerwall, "__init__", refuse), caplog.at_level(logging.ERROR):
-        for _ in range(12):
-            await coordinator.async_refresh()
-            await hass.async_block_till_done()
-    assert coordinator.last_update_success is False
-    assert hass.config_entries.flow.async_progress_by_handler(DOMAIN) == []
-    assert caplog.text.count("failed before reaching the gateway") == 1
-    # Any other failure to connect still counts (the login works: the key).
-    with patch.object(FakePowerwall, "fail_local", True):
-        for _ in range(10):
-            await coordinator.async_refresh()
-            await hass.async_block_till_done()
-    assert len(hass.config_entries.flow.async_progress_by_handler(DOMAIN)) == 1
+    async def update_config(self, updates):
+        written.append(dict(updates))
+        return CONFIG
+
+    with patch.object(client, "Powerwall", aiopytedapi.Powerwall), patch.object(client, "load_key", REAL_LOAD_KEY), \
+            patch.object(aiopytedapi.TedapiClient, "get_config", get_config), \
+            patch.object(aiopytedapi.TedapiClient, "update_config", update_config):
+        signed = await hass.async_add_executor_job(lambda: client.LocalPowerwall(hass, **client.local_kwargs(
+            "v1r", "192.168.1.50", PWD, _key_file(tmp_path), wifi_host="192.168.91.1", cache_seconds=4)))
+        assert signed.tedapi_mode == "v1r" and signed.lan_failed is False
+        run = hass.async_add_executor_job
+        assert await run(signed.get_mode) == "self_consumption"
+        assert await run(signed.get_reserve) == 20.0  # the Tesla app's scale
+        assert await run(signed.get_grid_charging) is False
+        assert await run(signed.get_grid_export) == "pv_only"
+        assert (await run(signed.get_config))["vin"] == DIN
+        assert await run(signed.set_grid_export, "battery_ok") is True
+        assert await run(signed.write_config, {"site_info.on_grid_solar_curtailment_enabled": True})
+        assert written == [{"site_info.customer_preferred_export_rule": "battery_ok"},
+                           {"site_info.on_grid_solar_curtailment_enabled": True}]
+
+        wifi = await hass.async_add_executor_job(
+            lambda: client.LocalPowerwall(hass, **client.local_kwargs("wifi", "192.168.91.1", PWD, "")))
+        assert wifi.tedapi_mode == "full"
+        # No password at all: the library refuses to start.
+        with pytest.raises(ValueError, match="password"):
+            await hass.async_add_executor_job(
+                lambda: client.LocalPowerwall(hass, **client.local_kwargs("wifi", "192.168.91.1", "", "")))

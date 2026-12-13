@@ -9,6 +9,8 @@ It also provides the few things that only exist in Tesla's cloud: **Storm Watch*
 
 A cloud backup is optional. Without one, everything that runs locally still works.
 
+A [cloud-only](setup.md#d-cloud-only-no-local-connection) entry is the exception: it has no local connection and runs on its cloud backup alone, for readings and settings.
+
 ## The two backups
 
 | | Owner API | Fleet API |
@@ -29,7 +31,7 @@ The Fleet API is Tesla's official API. Add the Owner API as a second backup if y
 
 **Configure → Cloud backup** offers the choices that are available: *None (local only)*, *Owner API*, *Fleet API*, *Fleet API, then Owner API* and *Owner API, then Fleet API*. Without a choice, a linked Tesla account is the backup.
 
-**Configure → Unlink a cloud backup** stops using one and removes its sign-in here, including the saved Tesla tokens. **Configure → Local only** removes them all ([Local only](configuration.md#local-only)).
+**Configure → Unlink a cloud backup** stops using one and removes its sign-in here, including the saved Tesla tokens. **Configure → Local only** removes them all ([Local only](configuration.md#local-only)). A cloud-only entry always keeps one backup: *None*, unlinking its only backup and **Local only** aren't offered there.
 
 Without a cloud backup, the entities that need one (Storm Watch, the off-grid reserve, Wall Connectors, the Tesla tariff, and over the Wi-Fi password connection the settings) are removed rather than left unavailable. They come back when a backup is set up again.
 

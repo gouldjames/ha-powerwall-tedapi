@@ -18,7 +18,8 @@ async def async_setup_entry(
     entry: TedapiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([AlertEvent(entry.runtime_data.coordinator)])
+    if not entry.runtime_data.coordinator.cloud_only:  # alerts come from the gateway only
+        async_add_entities([AlertEvent(entry.runtime_data.coordinator)])
 
 
 class AlertEvent(TedapiEntity, EventEntity):

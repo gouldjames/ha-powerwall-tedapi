@@ -7,7 +7,8 @@
         "description": "Trova la Powerwall nella tua rete. L'accesso firmato (v1r) offre letture locali, controllo locale e dispatch della batteria; questa procedura può registrare la chiave necessaria.",
         "menu_options": {
           "gateway": "Inserisci l'indirizzo del gateway",
-          "scan": "Cerca nella mia rete (circa 20 secondi)"
+          "scan": "Cerca nella mia rete (circa 20 secondi)",
+          "cloud_only": "Solo cloud: nessuna connessione locale (accesso Tesla)"
         }
       },
       "scan": {
@@ -23,13 +24,15 @@
           "host": "Indirizzo del gateway",
           "gw_pwd": "Password del gateway",
           "wifi_host": "Indirizzo Wi-Fi di riserva",
-          "customer_password": "Password cliente (facoltativa)"
+          "customer_password": "Password cliente (facoltativa)",
+          "no_customer_login": "Connessione firmata senza l'accesso cliente"
         },
         "data_description": {
           "host": "L'indirizzo del gateway nella rete di casa, per esempio `192.168.1.50`. Il router lo mostra come `teslapw_…`.",
           "gw_pwd": "La password completa sull'etichetta QR sotto il coperchio della Powerwall, in maiuscolo. Per una Powerwall 3 è l'etichetta all'interno della Powerwall 3 stessa (dietro il vetro frontale, in basso a sinistra), anche con un Backup Gateway 2, la cui password non funziona. Se non riesci a raggiungerla, il tuo installatore o l'assistenza Tesla possono fornirtela. Su un Backup Gateway 1, inserisci invece la password Legacy impostata nell'app Tesla One.",
           "wifi_host": "Facoltativo. Inserisci l'indirizzo dell'hotspot Wi-Fi della Powerwall (di solito `192.168.91.1`) solo se Home Assistant è collegato anche al Wi-Fi `TeslaPW_…` della Powerwall; altrimenti lascia vuoto. Si usa con la stessa connessione firmata quando l'indirizzo della rete di casa smette di rispondere, e per leggere i Powerwall 3 follower, che la connessione firmata non raggiunge dalla rete di casa.",
-          "customer_password": "Solo se la password di accesso cliente del gateway è stata cambiata e non corrisponde più all'etichetta (per esempio dall'installatore o sulla pagina web di un firmware precedente). Usata così com'è per quell'accesso; lascia vuoto per ricavarla dalla password del gateway."
+          "customer_password": "Solo se la password di accesso cliente del gateway è stata cambiata e non corrisponde più all'etichetta (per esempio dall'installatore o sulla pagina web di un firmware precedente). Usata così com'è per quell'accesso; lascia vuoto per ricavarla dalla password del gateway.",
+          "no_customer_login": "Per un gateway che qui rifiuta la sua password quando non hai la password cliente (alcuni gateway non accettano più quella predefinita). La connessione firmata usa allora solo la chiave e non effettua mai l'accesso; il campo della password cliente viene ignorato. Senza l'accesso il gateway non fornisce i suoi contatori di energia: i sensori di energia totale e giornaliera, il controllo del contatore di rete, l'energia usata dal Powerwall e l'efficienza di andata e ritorno della batteria non vengono creati."
         }
       },
       "access": {
@@ -55,9 +58,10 @@
       },
       "wifi_only": {
         "title": "Continua senza la password cliente",
-        "description": "Il gateway ha rifiutato l'accesso cliente, quindi la sua password cliente è stata probabilmente cambiata (ad esempio dall'installatore). Il Wi-Fi del Powerwall ha accettato la password del gateway, che non richiede l'accesso cliente, quindi la configurazione può continuare con la connessione **solo password Wi-Fi**. Legge tutto, ma non può cambiare le impostazioni né gestire la batteria; collega un account Tesla per cambiare le impostazioni tramite il cloud. Home Assistant deve restare sul Wi-Fi `TeslaPW_…` del Powerwall.\n\nPer una connessione firmata (controllo locale), inserisci invece la **password cliente**.",
+        "description": "Il gateway ha rifiutato l'accesso cliente, quindi la sua password cliente è stata probabilmente cambiata (ad esempio dall'installatore). Il Wi-Fi del Powerwall ha accettato la password del gateway, che non richiede l'accesso cliente, quindi la configurazione può continuare con la connessione **solo password Wi-Fi**. Legge tutto, ma non può cambiare le impostazioni né gestire la batteria; collega un account Tesla per cambiare le impostazioni tramite il cloud. Home Assistant deve restare sul Wi-Fi `TeslaPW_…` del Powerwall.\n\nPer una connessione firmata (controllo locale), inserisci invece la **password cliente**. Oppure scegli la connessione firmata senza l'accesso cliente.",
         "menu_options": {
           "wifi": "Continua con la connessione solo password Wi-Fi",
+          "no_login": "Usa una connessione firmata senza l'accesso cliente",
           "gateway": "Inserisci la password cliente"
         }
       },
@@ -157,14 +161,18 @@
           "gw_pwd": "Password del gateway",
           "rsa_key_path": "File della chiave privata RSA",
           "wifi_host": "Indirizzo Wi-Fi di riserva (solo firmata)",
-          "customer_password": "Password cliente (facoltativa)"
+          "customer_password": "Password cliente (facoltativa)",
+          "cloud_only": "Usa solo il cloud di Tesla",
+          "no_customer_login": "Connessione firmata senza l'accesso cliente"
         },
         "data_description": {
           "host": "L'indirizzo del gateway nella rete di casa, per esempio `192.168.1.50`. Il router lo mostra come `teslapw_…`.",
           "gw_pwd": "La password completa sull'etichetta QR sotto il coperchio della Powerwall, in maiuscolo. Per una Powerwall 3 è l'etichetta all'interno della Powerwall 3 stessa (dietro il vetro frontale, in basso a sinistra), anche con un Backup Gateway 2, la cui password non funziona. Se non riesci a raggiungerla, il tuo installatore o l'assistenza Tesla possono fornirtela. Su un Backup Gateway 1, inserisci invece la password Legacy impostata nell'app Tesla One.",
           "rsa_key_path": "Percorso completo del file della chiave privata sull'host di Home Assistant, per esempio `/config/tesla_tedapi/tedapi_rsa_private.pem`. Lascia vuoto per usare la connessione con password Wi-Fi (sola lettura).",
           "wifi_host": "L'indirizzo dell'hotspot Wi-Fi della Powerwall (di solito `192.168.91.1`), usato quando l'indirizzo della rete di casa smette di rispondere. Lascia vuoto se Home Assistant non raggiunge l'hotspot. Serve anche a leggere i Powerwall 3 follower, che la connessione firmata non raggiunge dalla rete di casa.",
-          "customer_password": "Solo se la password di accesso cliente del gateway è stata cambiata e non corrisponde più all'etichetta (per esempio dall'installatore o sulla pagina web di un firmware precedente). Usata così com'è per quell'accesso; lascia vuoto per ricavarla dalla password del gateway."
+          "customer_password": "Solo se la password di accesso cliente del gateway è stata cambiata e non corrisponde più all'etichetta (per esempio dall'installatore o sulla pagina web di un firmware precedente). Usata così com'è per quell'accesso; lascia vuoto per ricavarla dalla password del gateway.",
+          "cloud_only": "Smette di usare la connessione locale. Letture e impostazioni arrivano poi dal cloud di Tesla; il dispacciamento della batteria, il backup massimo, il funzionamento fuori rete, gli avvisi, i contatori di energia e i sensori per batteria smettono di funzionare. Indirizzo, password e chiave restano salvati: per tornare indietro, riapri Riconfigura e invia il modulo.",
+          "no_customer_login": "Per un gateway che qui rifiuta la sua password quando non hai la password cliente (alcuni gateway non accettano più quella predefinita). La connessione firmata usa allora solo la chiave e non effettua mai l'accesso; il campo della password cliente viene ignorato. Senza l'accesso il gateway non fornisce i suoi contatori di energia: i sensori di energia totale e giornaliera, il controllo del contatore di rete, l'energia usata dal Powerwall e l'efficienza di andata e ritorno della batteria non vengono creati."
         }
       },
       "new_key": {
@@ -203,6 +211,22 @@
       },
       "pick_implementation": {
         "title": "Scegli l'app sviluppatore Tesla"
+      },
+      "cloud_only": {
+        "title": "Solo cloud",
+        "description": "Per un Powerwall che Home Assistant non raggiunge sulla rete. Potenza, livello della batteria, stato della rete, impostazioni, tariffa Tesla e Wall Connector arrivano dal cloud di Tesla. Il dispacciamento della batteria, il backup massimo, il funzionamento fuori rete, gli avvisi, i contatori di energia e i sensori per batteria richiedono una connessione locale; **Riconfigura** può aggiungerne una in seguito, e le entità restano. Scegli come accedere.",
+        "menu_options": {
+          "login": "Account Tesla (Owner API)",
+          "fleet_oauth": "Tesla Fleet (la tua app sviluppatore Tesla)",
+          "teslemetry": "Teslemetry (token di accesso)"
+        }
+      },
+      "din": {
+        "title": "ID del gateway",
+        "description": "Senza l'accesso cliente il gateway non comunica il suo ID (DIN), e la connessione firmata ne ha bisogno. È il codice articolo e il numero di serie del gateway uniti da due trattini, ad esempio `1707000-11-J--TG123456789012`. L'app Tesla e l'etichetta del gateway (per un Powerwall 3: il Powerwall stesso) li riportano entrambi.",
+        "data": {
+          "din": "ID del gateway (DIN)"
+        }
       }
     },
     "progress": {
@@ -213,7 +237,7 @@
       "wifi_password_refused": "Il Powerwall ha risposto ma ha rifiutato la password. Controllala sull'etichetta QR (lettere maiuscole). La sola password funziona solo tramite il Wi-Fi del Powerwall (`192.168.91.1`), non sul suo indirizzo della rete domestica: lì usa una connessione firmata.",
       "invalid_gw_pwd": "Il gateway ha rifiutato questa password. Controlla l'adesivo QR (le lettere sono maiuscole). Se la password cliente è stata cambiata e nessuno la conosce, collega Home Assistant al Wi-Fi `TeslaPW_…` del Powerwall e inserisci `192.168.91.1`: lì la configurazione può continuare senza, come connessione con password Wi-Fi.",
       "invalid_customer_pwd": "Il gateway ha rifiutato questa password cliente. Lascia il campo vuoto per usare la password dell'adesivo.",
-      "default_password_refused": "Il gateway non accetta più la sua password predefinita: il firmware richiede una password cliente tua. Impostane una nell'app Tesla One (la password Legacy) e inseriscila come password cliente, oppure come password del gateway su un Backup Gateway 1.",
+      "default_password_refused": "Il gateway non accetta più la sua password predefinita: il firmware richiede una password cliente tua. Impostane una nell'app Tesla One (la password Legacy) e inseriscila come password cliente, oppure come password del gateway su un Backup Gateway 1. Se non puoi, spunta «Connessione firmata senza l'accesso cliente».",
       "wifi_fallback_password_refused": "Il Wi-Fi del Powerwall (l'indirizzo Wi-Fi di riserva) ha risposto ma ha rifiutato la password del gateway. Controllala sull'adesivo QR (lettere maiuscole). Con una password cliente impostata, la password del gateway viene verificata qui.",
       "password_required": "L'accesso firmato richiede la password del gateway.",
       "invalid_rsa_key": "Non è una chiave privata RSA in formato PEM. Carica il file della chiave privata (inizia con `-----BEGIN`), non la chiave pubblica.",
@@ -224,7 +248,9 @@
       "owner_api_refused": "Hai effettuato l'accesso, ma la Owner API di Tesla ha rifiutato il token (HTTP 403). Accedi di nuovo; se continua a succedere, Tesla potrebbe aver cambiato di nuovo le regole di accesso: apri una segnalazione (issue).",
       "invalid_token": "Tesla non ha accettato quel refresh token. Potrebbe essere scaduto o usato da un'altra app: ottienine uno nuovo dalla tua app per i token. Il link di accesso non è cambiato.",
       "invalid_callback": "Questo non è un indirizzo di accesso del link qui sopra. Incolla l'indirizzo completo `tesla://auth/callback?code=…` di questo link (un link precedente non funziona più), oppure un refresh token. Il link non è cambiato.",
-      "gateway_locked": "Il gateway rifiuta gli accessi dopo troppi tentativi. Attendi circa 15 minuti, poi riprova."
+      "gateway_locked": "Il gateway rifiuta gli accessi dopo troppi tentativi. Attendi circa 15 minuti, poi riprova.",
+      "cloud_only_off_grid": "Il Powerwall è fuori rete per una sessione avviata qui, e solo la connessione locale può ricollegarlo. Ricollegalo prima.",
+      "customer_login_required": "Questo gateway risponde alla connessione firmata solo dopo l'accesso cliente. Torna indietro e inserisci la password del gateway, e la password cliente se è stata cambiata."
     },
     "abort": {
       "already_configured": "Questa Powerwall è già configurata.",
@@ -251,9 +277,9 @@
       "missing_configuration": "Aggiungi prima l'app sviluppatore Tesla in Impostazioni → Credenziali dell'applicazione.",
       "oauth_implementation_unavailable": "L'app sviluppatore Tesla non è disponibile. Controlla le credenziali dell'applicazione.",
       "fleet_not_registered": "Tesla ha rifiutato l'app sviluppatore (HTTP 412): il suo dominio non è registrato presso Tesla per la regione del tuo account. Registralo come descritto nella [guida di configurazione]({docs_url}), poi accedi di nuovo.",
-      "pypowerwall_too_old": "In Home Assistant è caricato pypowerwall {found}, ma questa integrazione richiede la versione {required} o successiva. Un'altra integrazione personalizzata che usa un pypowerwall più vecchio lo ha caricato per prima (ad esempio ha-pypowerwall). Rimuovi quell'integrazione (disabilitarla non basta), riavvia Home Assistant e ricomincia la configurazione.",
       "new_key_cancelled": "Nulla è cambiato: la chiave attuale continua a funzionare.",
-      "fleet_signin_cancelled": "Nulla è cambiato: gli accessi Tesla salvati qui restano come erano."
+      "fleet_signin_cancelled": "Nulla è cambiato: gli accessi Tesla salvati qui restano come erano.",
+      "cloud_no_gateway_id": "Il cloud di Tesla non ha fornito un ID gateway per questo sito, necessario all'integrazione per distinguere i Powerwall. Configura questo Powerwall con una connessione locale."
     }
   },
   "options": {
@@ -483,6 +509,21 @@
       },
       "reconnect_grid": {
         "name": "Ricollega alla rete"
+      },
+      "delay_calibration": {
+        "name": "Rinvia la calibrazione della batteria"
+      },
+      "start_max_backup": {
+        "name": "Avvia backup massimo"
+      },
+      "freeze_charge_only": {
+        "name": "Congela la batteria (solo carica)"
+      },
+      "freeze_discharge_only": {
+        "name": "Congela la batteria (solo scarica)"
+      },
+      "go_off_grid": {
+        "name": "Scollega dalla rete"
       }
     },
     "number": {
@@ -491,6 +532,12 @@
       },
       "off_grid_reserve": {
         "name": "Riserva off-grid per la ricarica del veicolo"
+      },
+      "site_import_limit": {
+        "name": "Limite di prelievo del sito"
+      },
+      "site_export_limit": {
+        "name": "Limite di immissione del sito"
       }
     },
     "select": {
@@ -666,6 +713,26 @@
       "unit_pack_capacity": {
         "name": "Capacità della batteria"
       },
+      "pack_readings": {
+        "name": "Letture {pack}",
+        "state": {
+          "read": "Letto",
+          "not_read": "Non letto"
+        }
+      },
+      "unit_pack_readings": {
+        "name": "Letture",
+        "state": {
+          "read": "Letto",
+          "not_read": "Non letto"
+        }
+      },
+      "pack_heatsink_temperature": {
+        "name": "{pack} Temperatura del dissipatore dell'inverter"
+      },
+      "unit_pack_heatsink_temperature": {
+        "name": "Temperatura del dissipatore dell'inverter"
+      },
       "pack_temperature": {
         "name": "Temperatura {pack}"
       },
@@ -802,7 +869,7 @@
         "state": {
           "ok": "OK",
           "mismatch": "I contatori differiscono",
-          "unknown": "Dati ancora insufficienti"
+          "collecting": "Dati ancora insufficienti"
         }
       },
       "flow_solar_to_home": {
@@ -825,6 +892,9 @@
       },
       "flow_grid_to_battery": {
         "name": "Energia dalla rete verso la batteria"
+      },
+      "own_use_energy": {
+        "name": "Energia usata dal Powerwall"
       },
       "battery_round_trip_efficiency": {
         "name": "Efficienza di andata e ritorno della batteria"
@@ -891,6 +961,72 @@
       },
       "calibration_delays_left": {
         "name": "Rinvii di calibrazione rimasti"
+      },
+      "pack_inverter_power": {
+        "name": "{pack} potenza dell’inverter"
+      },
+      "unit_pack_inverter_power": {
+        "name": "Potenza dell’inverter"
+      },
+      "pack_inverter_charge_power": {
+        "name": "{pack} potenza di carica dell’inverter"
+      },
+      "unit_pack_inverter_charge_power": {
+        "name": "Potenza di carica dell’inverter"
+      },
+      "pack_inverter_discharge_power": {
+        "name": "{pack} potenza di scarica dell’inverter"
+      },
+      "unit_pack_inverter_discharge_power": {
+        "name": "Potenza di scarica dell’inverter"
+      },
+      "pack_inverter_voltage_l1": {
+        "name": "{pack} tensione L1 dell’inverter"
+      },
+      "unit_pack_inverter_voltage_l1": {
+        "name": "Tensione L1 dell’inverter"
+      },
+      "pack_inverter_voltage_l2": {
+        "name": "{pack} tensione L2 dell’inverter"
+      },
+      "unit_pack_inverter_voltage_l2": {
+        "name": "Tensione L2 dell’inverter"
+      },
+      "pack_inverter_voltage": {
+        "name": "{pack} tensione concatenata dell’inverter"
+      },
+      "unit_pack_inverter_voltage": {
+        "name": "Tensione concatenata dell’inverter"
+      },
+      "pack_inverter_frequency": {
+        "name": "{pack} frequenza dell’inverter"
+      },
+      "unit_pack_inverter_frequency": {
+        "name": "Frequenza dell’inverter"
+      },
+      "pack_inverter_nominal_power": {
+        "name": "{pack} potenza nominale dell’inverter"
+      },
+      "unit_pack_inverter_nominal_power": {
+        "name": "Potenza nominale dell’inverter"
+      },
+      "pack_available_charge_power": {
+        "name": "{pack} potenza di carica disponibile"
+      },
+      "unit_pack_available_charge_power": {
+        "name": "Potenza di carica disponibile"
+      },
+      "pack_available_discharge_power": {
+        "name": "{pack} potenza di scarica disponibile"
+      },
+      "unit_pack_available_discharge_power": {
+        "name": "Potenza di scarica disponibile"
+      },
+      "pack_power_limiter": {
+        "name": "{pack} motivo della limitazione di potenza"
+      },
+      "unit_pack_power_limiter": {
+        "name": "Motivo della limitazione di potenza"
       }
     },
     "switch": {
@@ -975,6 +1111,9 @@
     "resume_refused": {
       "message": "La Powerwall non ha accettato la ripresa. Vedi il log per i dettagli."
     },
+    "battery_commands_not_granted": {
+      "message": "Il firmware del Powerwall ({firmware}) non consente comandi della batteria con la chiave di questa integrazione; il gateway ha risposto \"{reason}\". Le modifiche alle impostazioni funzionano ancora."
+    },
     "off_grid_needs_v1r": {
       "message": "Scollegarsi dalla rete richiede la connessione firmata (v1r). Registra una chiave nella configurazione dell'integrazione, oppure usa l'app Tesla."
     },
@@ -1025,9 +1164,6 @@
     },
     "history_already_imported": {
       "message": "{sensor} ha già cronologia di quel periodo: è già stata importata."
-    },
-    "pypowerwall_too_old": {
-      "message": "In Home Assistant è caricato pypowerwall {found}, ma questa integrazione richiede la versione {required} o successiva. Un'altra integrazione personalizzata ha caricato la versione più vecchia: rimuovila e riavvia Home Assistant."
     },
     "command_needs_v1r": {
       "message": "Serve la connessione firmata (v1r) al gateway."
@@ -1458,6 +1594,10 @@
       "title": "Tesla ha salvato una tariffa diversa",
       "description": "La tariffa è stata inviata tramite {backend}, ma i prezzi restituiti da Tesla, o gli orari in cui si applicano, sono diversi. Controlla la tariffa nell'app Tesla; questo avviso scompare quando Tesla mostra la tariffa inviata."
     },
+    "battery_commands_not_granted": {
+      "title": "Il firmware del Powerwall rifiuta i comandi della batteria",
+      "description": "Il firmware {firmware} rifiuta il dispatch della batteria e la ripresa con la chiave di questa integrazione (\"operation not granted\"). Il dispatch della batteria, i pulsanti di blocco e la carica o scarica fino a un livello non funzionano finché Tesla non li consente di nuovo; le modifiche alle impostazioni non sono interessate. L'avviso scompare quando un comando della batteria viene di nuovo accettato o il firmware cambia."
+    },
     "powerwall_follower_hidden": {
       "title": "Un Powerwall 3 manca dalle letture",
       "description": "{count} Powerwall 3 di questo gateway non compaiono nelle letture. Con la connessione firmata i Powerwall follower non sono raggiungibili dalla rete di casa: vengono letti solo tramite il Wi-Fi del Powerwall.\n\nSe Home Assistant raggiunge quel Wi-Fi, imposta **Indirizzo Wi-Fi di riserva** su `192.168.91.1` (menu dell'integrazione → **Riconfigura**). I totali di potenza, energia e capacità includono già tutti i Powerwall; mancano solo pacchi batteria, temperature e ventole delle unità mancanti. Si risolve da solo quando compaiono."
@@ -1523,7 +1663,7 @@
         "fwupdatesucceeded": "L'ultimo aggiornamento firmware è stato installato correttamente",
         "baggr_a007_endofcharge": "La batteria è carica",
         "backfeedlimited": "L'immissione in rete è limitata (impostazione o limite di immissione)",
-        "chargeonlyfromsolaroverride": "La ricarica dalla rete non è consentita; solo ricarica dal fotovoltaico",
+        "chargeonlyfromsolaroverride": "La ricarica dalla rete è consentita; la regola della sola ricarica solare è sospesa",
         "selfconsumptionreservedlimit": "La batteria è alla riserva di backup",
         "pch_a054_pwsdisabledmpptenableline": "Gli ingressi fotovoltaici integrati (MPPT) del Powerwall sono spenti, normale se il fotovoltaico usa un inverter separato",
         "bms_a045_sw_soc_change": "La batteria ha ricalibrato il livello di carica",
@@ -1563,14 +1703,26 @@
         "pws_a091_nvmmmigratestuck": "Una migrazione della memoria nella Powerwall non è terminata (visto dopo un aggiornamento del firmware)",
         "solarchargeonlylimited": "È stata richiesta una ricarica, ma al momento solo il fotovoltaico può caricare la batteria",
         "rampratelimited": "La velocità con cui la potenza può cambiare è limitata (visto spesso durante la carica)",
-        "pws_a007_mcipvirrationalabc": "Il Powerwall ha giudicato non plausibili le letture dei suoi ingressi solari (A–C) (visto all'alba)"
+        "pws_a007_mcipvirrationalabc": "Il Powerwall ha giudicato non plausibili le letture dei suoi ingressi solari (A–C) (visto all'alba)",
+        "pws_a008_mcipvirrationaldef": "Il Powerwall ha giudicato non plausibili le letture dei suoi ingressi solari (D–F)",
+        "pws_a039_pvunavailable": "Il Powerwall ha segnalato i suoi ingressi solari come non disponibili (visto per alcuni secondi)",
+        "pch_a032_invlostcurrentcontrol": "L'inverter del Powerwall ha segnalato di aver perso il controllo della sua corrente",
+        "pws_a088_afcisvmbaselinearc": "Il rilevatore di arco elettrico del Powerwall ha segnalato un arco nella sua misura di riferimento",
+        "pws_a083_afcisvmtriggered": "Il rilevatore di arco elettrico del Powerwall è scattato",
+        "pws_a067_afciearlywarning": "Il rilevatore di arco elettrico del Powerwall ha emesso un avviso anticipato",
+        "pws_a068_afcilatewarning": "Il rilevatore di arco elettrico del Powerwall ha emesso un avviso tardivo",
+        "pws_a011_afcifaultdata1": "Dati di dettaglio del rilevatore di arco elettrico del Powerwall (visti insieme ad altri avvisi di arco elettrico)",
+        "pws_a022_afcifaultdata2": "Dati di dettaglio del rilevatore di arco elettrico del Powerwall (visti insieme ad altri avvisi di arco elettrico)",
+        "pws_a023_afcifaultdata3": "Dati di dettaglio del rilevatore di arco elettrico del Powerwall (visti insieme ad altri avvisi di arco elettrico)",
+        "pws_a026_afcifaultdata6": "Dati di dettaglio del rilevatore di arco elettrico del Powerwall (visti insieme ad altri avvisi di arco elettrico)",
+        "pws_a010_afcifault": "Il rilevatore di arco elettrico del Powerwall ha segnalato un guasto"
       }
     },
     "alert_short": {
       "options": {
         "fwupdatesucceeded": "Aggiornamento firmware riuscito",
         "backfeedlimited": "Immissione limitata",
-        "chargeonlyfromsolaroverride": "Solo ricarica solare",
+        "chargeonlyfromsolaroverride": "Ricarica dalla rete consentita",
         "selfconsumptionreservedlimit": "Alla riserva",
         "pch_a054_pwsdisabledmpptenableline": "Ingressi FV spenti",
         "bms_a045_sw_soc_change": "Carica ricalibrata",
@@ -1609,7 +1761,19 @@
         "pws_a091_nvmmmigratestuck": "Migrazione della memoria incompleta",
         "solarchargeonlylimited": "Ricarica limitata al solare",
         "rampratelimited": "Rampa di potenza limitata",
-        "pws_a007_mcipvirrationalabc": "Letture solari non plausibili"
+        "pws_a007_mcipvirrationalabc": "Letture solari non plausibili",
+        "pws_a008_mcipvirrationaldef": "Letture solari non plausibili (D–F)",
+        "pws_a039_pvunavailable": "Ingressi solari non disponibili",
+        "pch_a032_invlostcurrentcontrol": "Inverter: controllo della corrente perso",
+        "pws_a088_afcisvmbaselinearc": "Arco nella misura di riferimento",
+        "pws_a083_afcisvmtriggered": "Rilevatore di arco scattato",
+        "pws_a067_afciearlywarning": "Arco elettrico: avviso anticipato",
+        "pws_a068_afcilatewarning": "Arco elettrico: avviso tardivo",
+        "pws_a011_afcifaultdata1": "Dati arco elettrico 1",
+        "pws_a022_afcifaultdata2": "Dati arco elettrico 2",
+        "pws_a023_afcifaultdata3": "Dati arco elettrico 3",
+        "pws_a026_afcifaultdata6": "Dati arco elettrico 6",
+        "pws_a010_afcifault": "Guasto del rilevatore di arco"
       }
     },
     "logbook": {

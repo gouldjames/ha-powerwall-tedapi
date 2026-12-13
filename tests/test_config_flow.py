@@ -1,6 +1,7 @@
 """Config, reauth, options and repair flow tests."""
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 import homeassistant.helpers.config_validation as cv
+import httpx
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
@@ -16,7 +18,7 @@ import voluptuous_serialize
 from custom_components.tesla_tedapi import config_flow, tesla_cloud
 from custom_components.tesla_tedapi.const import DOMAIN
 
-from .conftest import CERT, DIN
+from .conftest import CERT, DIN, tesla_http
 
 CLOUD = "custom_components.tesla_tedapi.config_flow.tesla_cloud"
 PWD = "ABCDE12345"
@@ -401,11 +403,16 @@ async def test_options_link_account_with_refresh_token(hass: HomeAssistant) -> N
         "connection_mode": "v1r", "host": "192.168.1.50", "gw_pwd": PWD, "rsa_key_path": "/k"})
     entry.add_to_hass(hass)
     login = tesla_cloud.LoginStart("https://auth.tesla.com/x", "verifier", "s")
+    refreshed = []
+
+    def refresh(request: httpx.Request) -> httpx.Response:
+        refreshed.append(json.loads(request.content)["refresh_token"])
+        return httpx.Response(200, json={"access_token": "at", "id_token": ""})
+
     with (
         patch(f"{CLOUD}.start_login", return_value=login),
         patch(f"{CLOUD}.exchange_code") as exchange,
-        patch("pypowerwall.tesla_auth._refresh_access_token",
-              return_value={"access_token": "at", "id_token": ""}) as refresh,
+        tesla_http(refresh),
         patch(f"{CLOUD}.token_email", return_value="owner@example.com"),
         patch(f"{CLOUD}.energy_sites", return_value=[tesla_cloud.EnergySite(42, DIN, "Home")]),
         patch(f"{CLOUD}.save_token") as save,
@@ -417,7 +424,7 @@ async def test_options_link_account_with_refresh_token(hass: HomeAssistant) -> N
             result["flow_id"], {"next_step_id": "link_account"})
         result = await hass.config_entries.options.async_configure(result["flow_id"], {"callback": f"  {RT}\n"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    refresh.assert_called_once_with(RT)
+    assert refreshed == [RT]
     exchange.assert_not_called()
     # The pasted refresh token is kept when Tesla doesn't send a new one.
     assert save.call_args.args[0]["refresh_token"] == RT
@@ -502,7 +509,7 @@ async def test_sign_in_link_changes_only_after_a_code_reached_tesla(hass: HomeAs
     with (
         patch(f"{CLOUD}.start_login", side_effect=[first, second]) as start,
         patch(f"{CLOUD}.exchange_code", side_effect=tesla_cloud.TeslaAuthError("expired")) as exchange,
-        patch("pypowerwall.tesla_auth._refresh_access_token", side_effect=RuntimeError("revoked")),
+        tesla_http(lambda request: httpx.Response(401, json={"error": "invalid_grant"})),
         patch(f"{CLOUD}.energy_sites", side_effect=tesla_cloud.TeslaRefused("HTTP 403")),
     ):
         result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -537,7 +544,7 @@ async def test_refresh_token_refused_keeps_the_link(hass: HomeAssistant) -> None
     login = tesla_cloud.LoginStart("https://auth.tesla.com/x", "verifier", "s")
     with (
         patch(f"{CLOUD}.start_login", return_value=login) as start,
-        patch("pypowerwall.tesla_auth._refresh_access_token", return_value={"access_token": "at"}),
+        tesla_http(lambda request: httpx.Response(200, json={"access_token": "at"})),
         patch(f"{CLOUD}.token_email", return_value="owner@example.com"),
         patch(f"{CLOUD}.energy_sites", side_effect=tesla_cloud.TeslaRefused("HTTP 403")),
     ):

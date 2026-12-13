@@ -6,7 +6,7 @@
 
 ## Setup
 
-1. **Signed connection.** Battery dispatch needs the signed (v1r) connection; see [Setup](setup.md).
+1. **Signed connection.** Battery dispatch needs the signed (v1r) connection, with the customer login (without it there are no *today* sensors); see [Setup](setup.md).
 2. **Enable the four *today* energy sensors** (disabled by default) on each entity's settings page: **Home energy consumed today**, **Grid energy imported today**, **Grid energy exported today** and **Solar energy produced today**.
 3. **Create two Number helpers** (**Settings → Devices & services → Helpers → Create helper → Number**), minimum 0, maximum 10000, step 100, unit W: `input_number.predbat_powerwall_charge_rate` and `input_number.predbat_powerwall_discharge_rate`. Predbat writes the power it chose into them.
 4. **Turn on Grid charging**, or the option **Turn on grid charging for a charge** (**Configure → Settings → Battery dispatch**) to have it on only while Predbat charges. A dispatch charges from the grid only while it's on; otherwise from solar only.

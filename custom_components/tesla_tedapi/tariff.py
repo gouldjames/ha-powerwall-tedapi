@@ -169,14 +169,31 @@ def validate_write(tou_settings: Any) -> list[str]:
         if not isinstance(content.get(key), dict) or not content.get(key):
             errors.append(f"tariff_content_v2.{key} must be a non-empty object")
     if not errors:
-        # An empty season ({}) is a shape Tesla accepts: it leaves zero-valued
-        # fields out, so a season with nothing in it has nothing to check.
-        for season, value in content["energy_charges"].items():
-            if not isinstance(value, dict) or (value and not isinstance(value.get("rates"), dict)):
-                errors.append(f"tariff_content_v2.energy_charges.{season} needs a \"rates\" object")
-        for season, value in content["seasons"].items():
-            if not isinstance(value, dict) or not isinstance(value.get("tou_periods", {}), dict):
-                errors.append(f"tariff_content_v2.seasons.{season} needs a \"tou_periods\" object")
+        errors = _layout_errors("tariff_content_v2", content)
+        if isinstance(content.get("sell_tariff"), dict):
+            errors += _layout_errors("tariff_content_v2.sell_tariff", content["sell_tariff"])
+    return errors
+
+
+def _layout_errors(path: str, side: dict[str, Any]) -> list[str]:
+    """Where one side (the tariff, or its sell_tariff) isn't in the write
+    layout. Tesla can't read the layout get_tariff returns placed inside
+    tariff_content_v2 (#52). An empty season or period ({}) is a shape Tesla
+    accepts: it leaves zero-valued fields out, so there's nothing to check."""
+    errors = []
+    charges, seasons = side.get("energy_charges"), side.get("seasons")
+    for season, value in charges.items() if isinstance(charges, dict) else ():
+        if not isinstance(value, dict) or (value and not isinstance(value.get("rates"), dict)):
+            errors.append(f"{path}.energy_charges.{season} needs a \"rates\" object")
+    for season, value in seasons.items() if isinstance(seasons, dict) else ():
+        if not isinstance(value, dict) or not isinstance(value.get("tou_periods", {}), dict):
+            errors.append(f"{path}.seasons.{season} needs a \"tou_periods\" object")
+            continue
+        if bad := [p for p, v in value.get("tou_periods", {}).items()
+                   if not isinstance(v, dict) or (v and not isinstance(v.get("periods"), list))]:
+            errors.append(f"{path}.seasons.{season}.tou_periods: write {', '.join(bad)} as "
+                          "{\"periods\": [...]}; a list on its own is the format get_tariff returns "
+                          "(see docs/tesla-tariff.md)")
     return errors
 
 
@@ -379,6 +396,17 @@ def _rate_warnings(norm: dict[str, Any]) -> list[str]:
     return out
 
 
+def _demand_warnings(content: dict[str, Any]) -> list[str]:
+    """demand_charges copied over from get_tariff (rates without "rates")."""
+    out = []
+    for name, side in (("demand_charges", content), ("sell_tariff.demand_charges", content.get("sell_tariff"))):
+        demand = side.get("demand_charges") if isinstance(side, dict) else None
+        if isinstance(demand, dict) and any(isinstance(v, dict) and v and not isinstance(v.get("rates"), dict)
+                                            for v in demand.values()):
+            out.append(f"{name} is in the format get_tariff returns; a write doesn't need it, so leave it out")
+    return out
+
+
 def check_write(tou_settings: dict[str, Any]) -> list[str]:
     """Warnings for a payload validate_write accepted: what Tesla would change
     or leave unpriced. They don't stop a write; a dry run lists them."""
@@ -391,7 +419,7 @@ def check_write(tou_settings: dict[str, Any]) -> list[str]:
         out += _day_warnings(name, season)
     if not isinstance(content.get("sell_tariff"), dict):
         out.append("no sell_tariff, so no feed-in rates are sent")
-    return out
+    return out + _demand_warnings(content)
 
 
 # -- schedule (for the tariff calendars) ---------------------------------

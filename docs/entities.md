@@ -15,6 +15,10 @@ All entities belong to one device per gateway, **Powerwall TEDAPI**. Entity IDs 
 
 **When the gateway can't be reached,** readings show *unavailable* (never stale values); with the **Cloud readings while the gateway is unreachable** option, power, battery level, **Battery energy remaining** and **Battery full capacity** come from the cloud backup instead (attribute `source: cloud`, and `last_updated` for when the cloud took the reading). [Grid status and Grid connected](cloud-backup.md#how-it-behaves) can also use a recent cloud reading. Settings stay usable through the cloud backup if you have one. Outage history and **Setup health** stay available, and **Connection path** says how readings arrive, also when none do.
 
+**Cloud only** ([no local connection](setup.md#d-cloud-only-no-local-connection)): the entry has the [power](#power) sensors, **Battery level**, **Battery energy remaining**, **Battery full capacity**, **Grid status**, **Grid connected**, **Setup health**, the settings (⚙️), the cloud backup's entities (☁️), the Tesla tariff and Wall Connectors. The readings carry `source: cloud`, and the grid status is *Up* or *Down* only. Nothing else on this page is created.
+
+**Signed connection without the customer login** ([Which password?](setup.md#which-password)): the gateway gives its energy counters only with the login, so these aren't created: the [lifetime](#lifetime-for-the-energy-dashboard) and [today](#today) energy sensors, the two *(net)* battery sensors, **Grid counter check**, **Own use energy** and **Battery round-trip efficiency**. Everything else is.
+
 - [Power](#power)
 - [Battery](#battery)
 - [Energy](#energy)
@@ -45,7 +49,7 @@ Signs follow Home Assistant's convention: **battery + discharging / − charging
 | Grid export power | `sensor.powerwall_tedapi_grid_export_power` | W | Never negative: 0 while importing. |
 | Battery discharge power | `sensor.powerwall_tedapi_battery_discharge_power` | W | Never negative: 0 while charging. |
 | Battery charge power | `sensor.powerwall_tedapi_battery_charge_power` | W | Never negative: 0 while discharging. |
-| Solar input *A–F* power 🔍 | `sensor.powerwall_tedapi_solar_input_a_power` … | W | Powerwall 3 built-in inverter, one per input in use. Attribute `state` (the input's state). With solar on its own inverter they aren't created: an input counts as in use from 20 W, 60 V or an active state. An input in use keeps its sensors after a restart at night (0 W until morning). With several inverters, later ones are numbered (`2A`). |
+| Solar input *A–F* power 🔍 | `sensor.powerwall_tedapi_solar_input_a_power` … | W | Powerwall 3 built-in inverter, one per input in use (one that has produced 20 W or more). Attribute `state` (the input's state). With solar on its own inverter they aren't created: an input counts as in use from 20 W, 60 V or an active state. An input in use keeps its sensors after a restart at night (0 W until morning). With several inverters, later ones are numbered (`2A`). |
 | Solar input *A–F* voltage / current 🔍🚫 | `…_solar_input_a_voltage`, `…_solar_input_a_current` | V, A | Same inputs. |
 
 ## Battery
@@ -68,11 +72,28 @@ One set per Powerwall and expansion pack, named after the pack (*Powerwall 3*, *
 
 | Entity | Example entity ID | Unit | Notes |
 |---|---|---|---|
-| *Pack* capacity 🩺 | `sensor.powerwall_tedapi_powerwall_3_capacity` | kWh | Attributes: `remaining_kwh`, `part_number`, `serial`. |
+| *Pack* capacity 🩺 | `sensor.powerwall_tedapi_powerwall_3_capacity` | kWh | Attributes: `remaining_kwh`, `part_number`, `serial`, `role` (`leader`, `follower`, `powerwall` or `expansion`; empty for a pack the gateway's configuration doesn't list) and, for an expansion pack, `powerwall`: the Powerwall it's part of. |
+| *Pack* readings 🩺 | `sensor.powerwall_tedapi_powerwall_3_2_readings` | | Follower Powerwall 3s and their expansion packs only: *Read* or *Not read*. A follower is listed from the gateway's configuration, so it has its name, and its device with One device per Powerwall, before it's first read. Attributes: `role`, `part_number`. |
 | *Pack* temperature 🩺 | `sensor.powerwall_tedapi_powerwall_3_temperature` | °C | Powerwall 3: the hottest cell reading. Powerwall 2: its thermal controller's reading. Attributes: `temp_min`, `shunt_temp`, `serial`. |
+| *Pack* inverter heatsink temperature 🩺 | `sensor.powerwall_tedapi_battery_1234_inverter_heatsink_temperature` | °C | Powerwall 2: its inverter's heatsink, created once the gateway reports it. |
 | *Pack* health 🩺 | `sensor.powerwall_tedapi_powerwall_3_health` | % | Capacity ÷ 13.5 kWh. Attributes: `nominal_kwh`, `warranty_kwh`. |
 | *Pack* lifetime discharge 🩺 | `sensor.powerwall_tedapi_powerwall_3_lifetime_discharge` | kWh | Powerwall 3. |
 | *Pack* cycles 🩺 | `sensor.powerwall_tedapi_powerwall_3_cycles` | | Powerwall 3. Equivalent full cycles: lifetime discharge ÷ 13.5 kWh. Attributes: `bms_full_cycles` and `over_discharges` (the battery's own counters). |
+
+### Powerwall 2 electrical diagnostics
+
+One set per Powerwall 2, when the gateway reports the corresponding values. These read-only diagnostic sensors use the existing vitals reading, matched by part and serial. They are placed on the individual battery device when that option is enabled. Missing readings are not treated as zero.
+
+| Sensor | Unit | Meaning |
+|---|---|---|
+| Inverter power | W | Signed AC inverter power; positive for discharge, negative for charge. |
+| Inverter charging / discharging power | W | Nonnegative directional values derived from inverter power. |
+| Inverter L1 / L2 voltage | V | Individual line-to-neutral readings. |
+| Inverter line-to-line voltage | V | Reported inverter output voltage. |
+| Inverter frequency | Hz | Reported inverter output frequency. |
+| Nominal inverter power | W | Internal reported nominal power, not a continuous output rating. |
+| Available charging / discharging power | W | Internal pack power limits, not necessarily permitted continuous AC power. |
+| Power limiting reason | — | Raw inverter power-limiter state. |
 
 ## Energy
 
@@ -103,7 +124,7 @@ They're meant for cards and automations. For the Energy dashboard, use the lifet
 
 | Entity | Entity ID | Notes |
 |---|---|---|
-| Grid counter check 🩺 | `sensor.powerwall_tedapi_grid_counter_check` | Whether today's grid import and export counters agree with the grid power readings: *OK*, *Counters differ* (more than 10 % and 0.5 kWh apart) or *Not enough data yet* (needs an hour of readings and 0.5 kWh). Attributes: `counter_import_kwh`, `counter_export_kwh`, `power_import_kwh`, `power_export_kwh`, `import_difference_pct`, `export_difference_pct`, `covered_minutes`, `gaps`. |
+| Grid counter check 🩺 | `sensor.powerwall_tedapi_grid_counter_check` | Whether today's grid import and export counters agree with the grid power readings: *OK*, *Counters differ* (more than 10 % and 0.5 kWh apart) or *Not enough data yet* (state `collecting`; needs an hour of readings and 0.5 kWh, so every day starts with it). With more than one grid phase the net (import minus export) is compared. Attributes: `counter_import_kwh`, `counter_export_kwh`, `power_import_kwh`, `power_export_kwh`, `import_difference_pct`, `export_difference_pct`, `net_difference_kwh`, `cross_phase_kwh` (imported on one phase while another exported), `grid_phases`, `covered_minutes`, `gaps`. |
 
 ### Energy flows
 
@@ -115,7 +136,7 @@ Where the energy went, in kWh (`total_increasing`). The gateway meters four thin
 
 So while the home draws from the grid and the battery charges at the same time (for example Time-Based Control storing solar off-peak, or grid charging with the sun up), solar counts as going into the battery and the grid as running the home.
 
-They start counting when the sensors are first created, and need no cloud. Time the gateway couldn't be read (more than 5 minutes between readings, or 2½ polls with a longer polling interval, also a Home Assistant restart) is filled in at the next full reading from the gateway's lifetime counters, split the same way and never more than the counters show; gaps over 24 hours aren't.
+They start counting when the sensors are first created, and need no cloud. Time the gateway couldn't be read (more than 5 minutes between readings, or 2½ polls with a longer polling interval, also a Home Assistant restart) is filled in at the next full reading from the gateway's lifetime counters, split the same way and never more than the counters show; gaps over 24 hours aren't, and nothing is filled on a signed connection without the customer login (it has no counters).
 
 | Entity | Entity ID |
 |---|---|
@@ -126,8 +147,11 @@ They start counting when the sensors are first created, and need no cloud. Time 
 | Battery to grid energy | `sensor.powerwall_tedapi_battery_to_grid_energy` |
 | Grid to home energy | `sensor.powerwall_tedapi_grid_to_home_energy` |
 | Grid to battery energy | `sensor.powerwall_tedapi_grid_to_battery_energy` |
+| Own use energy | `sensor.powerwall_tedapi_own_use_energy` |
 
 With **Fast polling interval for power** set they follow quick changes more closely.
+
+**Own use energy** is what the Powerwall used itself (conversion and standby): **Home energy consumed** less the three flows into the home, counted from when the sensor is first created. Derived, not measured; time the gateway couldn't be read adds nothing to it. See [a chart](dashboards.md#what-the-powerwall-uses-itself).
 
 The flows are the energy delivered at the gateway. **Home energy consumed** and the battery counters also include the Powerwall's own conversion and standby use (typically 80–220 W, more while the battery charges or discharges hard), so the flows add up to a little less.
 
@@ -232,8 +256,12 @@ Signed connection only 🔑. Each does the same as the matching [action](actions
 | Entity | Entity ID | Same as |
 |---|---|---|
 | **Stop battery dispatch** 🔑 | `button.powerwall_tedapi_stop_battery_dispatch` | [`resume_battery_operation`](actions.md#tesla_tedapiresume_battery_operation): ends a dispatch and hands the battery back. Also clears a dispatch left over from before a restart. |
+| **Freeze battery (charge only)** / **(discharge only)** 🔑 | `button.powerwall_tedapi_freeze_battery_charge_only`, `…_freeze_battery_discharge_only` | [`freeze_battery`](actions.md#tesla_tedapifreeze_battery) in that direction with the action's defaults, for up to 24 hours. **Stop battery dispatch** ends it. |
+| **Start max backup** 🔑 | `button.powerwall_tedapi_start_max_backup` | [`start_max_backup`](actions.md#tesla_tedapistart_max_backup) for 24 hours: charges to full, from the grid if needed, and holds it. **Cancel max backup** ends it sooner; for another length, use the action. |
 | **Cancel max backup** 🔑 | `button.powerwall_tedapi_cancel_max_backup` | [`cancel_max_backup`](actions.md#tesla_tedapicancel_max_backup): ends a max backup started here or in the Tesla app. Storm Watch events aren't affected. |
+| **Go off-grid** 🔑🚫 | `button.powerwall_tedapi_go_off_grid` | [`go_off_grid`](actions.md#tesla_tedapigo_off_grid) without its `confirm`: **one press disconnects the house from the grid.** It reconnects after 60 minutes, or sooner when the battery falls to 30 % (the backup reserve, if that's higher), and is refused at or below that level. Available only while the Powerwall is on the grid. Disabled by default; read [Safety](safety.md#going-off-grid) before enabling it. For other values, use the action. |
 | **Reconnect to the grid** 🔑 | `button.powerwall_tedapi_reconnect_to_the_grid` | [`reconnect_grid`](actions.md#tesla_tedapireconnect_grid): reconnects the house, also after *Go off-grid* in the Tesla app. |
+| **Delay battery calibration** 🔑 | `button.powerwall_tedapi_delay_battery_calibration` | [`delay_battery_calibration`](actions.md#tesla_tedapidelay_battery_calibration) for 24 hours. Available only while **Battery calibrating** is on and a delay is left, because a delay can't be taken back. |
 
 Pressing one from an automation or script:
 
@@ -243,7 +271,7 @@ target:
   entity_id: button.powerwall_tedapi_stop_battery_dispatch
 ```
 
-There's no button to go off-grid or to start a dispatch or a max backup, on purpose: those need a duration and limits, so use the [actions](actions.md).
+There's no button for a dispatch at a set power or to a level (`charge_to`, `discharge_to`): those need a power and limits, so use the [actions](actions.md). The buttons that start something use fixed values; for others, use the action.
 
 ## Alerts
 
@@ -301,8 +329,9 @@ Read from the gateway every 5 minutes (the site limits with each full read where
 | Network connection 🩺🔍 | `sensor.powerwall_tedapi_network_connection` | The interface the gateway uses for its internet connection: *Wi-Fi*, *Ethernet*, *Cellular* or *None*. Attribute `interfaces`: per interface `enabled`, `connected`, `internet`, `tesla` (reaches Tesla's servers), `signal` and `state`. A Powerwall 2 reports this over the Gateway Wi-Fi only: on the signed connection it needs a Wi-Fi fallback address. |
 | Wi-Fi signal / Cellular signal 🩺🔍 | `sensor.powerwall_tedapi_wi_fi_signal` | %, as the gateway reports it. |
 | Wi-Fi / Ethernet / Cellular internet 🩺🔍 | `binary_sensor.powerwall_tedapi_wi_fi_internet` | On while the gateway reaches the internet over that interface. Attributes: `enabled`, `connected`, `tesla` (reaches Tesla's servers) and `state`. |
-| Site import limit / Site export limit 🩺🔍 | `sensor.powerwall_tedapi_site_export_limit` | kW. *Unknown* with `limited: false` when no limit is set. Change them with [`set_site_limit`](actions.md#tesla_tedapiset_site_limit). |
-| Registered keys 🩺🔍 | `sensor.powerwall_tedapi_registered_keys` | How many keys are registered with the gateway (the Tesla app, vehicles, this integration), in any state: only verified keys can send commands. Attributes: `states` (how many in each state), `this_key` (the state of this integration's key, signed connection), `keys` (each key's fingerprint start, type, state and when it was added). Remove one with [`remove_registered_key`](actions.md#tesla_tedapiremove_registered_key). |
+| Site import limit / Site export limit 🩺🔍 | `sensor.powerwall_tedapi_site_export_limit` | kW. *Unknown* with `limited: false` when no limit is set. Change them with [`set_site_limit`](actions.md#tesla_tedapiset_site_limit) or the numbers below. |
+| Site import limit / Site export limit (numbers) 🔑🔍🚫 | `number.powerwall_tedapi_site_export_limit` | Set a limit in kW (0 to 10,000, in steps of 0.1) from a dashboard or an automation. *Unknown* while no limit is set. A new value is sent at once, without the action's `confirm`: read the [caution](actions.md#tesla_tedapiset_site_limit) before you enable them. To remove a limit, use the action. |
+| Registered keys 🩺🔍 | `sensor.powerwall_tedapi_registered_keys` | How many keys are registered with the gateway (the Tesla app, vehicles, this integration), in any state: only verified keys can send commands. Attributes: `states` (how many in each state), `this_key` (the state of this integration's key, signed connection), `keys` (each key's fingerprint start, type, roles, state and when it was added). Remove one with [`remove_registered_key`](actions.md#tesla_tedapiremove_registered_key). |
 | Calibration delays left 🔑🩺🔍 | `sensor.powerwall_tedapi_calibration_delays_left` | How many more times the battery calibration can be postponed. Attributes `max_calibration_delays`, `delay_remaining_seconds`. Only where the firmware reports it (a Powerwall 3 on 26.34.3 doesn't). |
 
 ## Setup and connection
@@ -317,7 +346,7 @@ Read from the gateway every 5 minutes (the site limits with each full read where
 
 | Attribute | |
 |---|---|
-| `checks` | Each check and whether it passes: `password_set`, `signed_connection` (signed setups), `gateway_reachable`, `energy_counters`, `cloud_backup` (when a cloud backup is set up). |
+| `checks` | Each check and whether it passes: `password_set` and `signed_connection` (signed setups; no `password_set` without the customer login), `gateway_reachable` (not for cloud only), `energy_counters` (only where the counters are read: not without the customer login, nor for cloud only), `cloud_backup` (when a cloud backup is set up). |
 | `problems` | The checks that fail. |
 | `wifi_fallback` | Whether a Wi-Fi fallback address is set (signed setups). |
 | `wifi_fallback_reachable` | Whether the Wi-Fi fallback address answered at the last check (every 30 minutes); empty until checked or without one. It doesn't turn **Setup health** to *Needs attention*; a repair appears after an hour without an answer, if the address has answered before. |

@@ -1,6 +1,6 @@
 """Direct checks against the gateway's web API: customer login and DIN.
 
-Used by the setup wizard (before the slower pypowerwall connection) and by
+Used by the setup wizard (before the slower connection check) and by
 the coordinator to tell a wrong password from an unreachable gateway. All
 blocking; run in the executor."""
 from __future__ import annotations
@@ -49,7 +49,7 @@ GATEWAY_1_PART = "1118431-"
 
 def customer_password(gw_pwd: str, full: bool = False) -> str:
     """The gateway's customer login uses the last 5 characters of the QR-sticker
-    password (pypowerwall derives it the same way), or the whole password on a
+    password (the local client derives it the same way), or the whole password on a
     Backup Gateway 1."""
     return gw_pwd.strip() if full else gw_pwd.strip()[-5:]
 
@@ -158,7 +158,7 @@ def answers(host: str) -> bool:
 
 def wifi_din(host: str, gw_pwd: str) -> str | None:
     """The gateway password as the Powerwall's own Wi-Fi (TEDAPI) takes it:
-    the whole sticker password, as pypowerwall's Wi-Fi connection sends it,
+    the whole sticker password, as the Wi-Fi password connection sends it,
     with no customer login. Returns the DIN (None if the answer has none).
     Raises GatewayPasswordRejected when refused, GatewayUnreachable on no
     answer or any other answer (a busy gateway, or not a TEDAPI address)."""

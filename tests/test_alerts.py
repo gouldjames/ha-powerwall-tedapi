@@ -10,14 +10,17 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.tesla_tedapi.alerts import (
+    PROBLEM_AFTER,
     SEVERITY_FAULT,
     SEVERITY_NOTICE,
     SEVERITY_STATUS,
+    SEVERITY_WARNING,
     AlertTracker,
     CalibrationTracker,
     calibrating,
     describe,
     level,
+    problem_after,
     summary,
 )
 from custom_components.tesla_tedapi.const import DOMAIN
@@ -175,6 +178,45 @@ def test_ramp_rate_limited_is_a_status_and_implausible_solar_a_notice() -> None:
     assert severity == SEVERITY_NOTICE and text != "PWS_a007_MciPvIrrationalABC"
     assert level(["SystemConnectedToGrid", "PWS_a007_MciPvIrrationalABC"]) == "notice"
     assert summary(["PWS_a007_MciPvIrrationalABC"]) == "Solar readings implausible"
+
+
+def test_charge_only_from_solar_override_means_grid_charging_is_allowed() -> None:
+    """2.10.0: the alert is listed while grid charging is on (three weeks on a
+    Powerwall 3); the text said grid charging was not allowed."""
+    severity, text = describe("ChargeOnlyFromSolarOverride")
+    assert severity == SEVERITY_STATUS
+    assert text.startswith("Charging from the grid is allowed") and "not allowed" not in text
+    assert summary(["ChargeOnlyFromSolarOverride"]) == "Grid charging allowed"
+    # Still a status: it must not raise the level.
+    assert level(["SystemConnectedToGrid", "ChargeOnlyFromSolarOverride"]) == "ok"
+    # The other solar-only code keeps its own meaning.
+    assert summary(["SolarChargeOnlyLimited"]) == "Charge limited to solar"
+
+
+def test_powerwall_3_solar_and_arc_fault_codes_are_described() -> None:
+    """2.10.0 (#49): 12 codes seen on a Powerwall 3 on firmware 26.42.1 and
+    26.42.2. Notices, except the arc-fault detector's fault."""
+    notices = ["PWS_a008_MciPvIrrationalDEF", "PWS_a039_PvUnavailable", "PCH_a032_invLostCurrentControl",
+               "PWS_a088_AfciSvmBaselineArc", "PWS_a083_AfciSvmTriggered", "PWS_a067_AfciEarlyWarning",
+               "PWS_a068_AfciLateWarning", "PWS_a011_AfciFaultData1", "PWS_a022_AfciFaultData2",
+               "PWS_a023_AfciFaultData3", "PWS_a026_AfciFaultData6"]
+    for code in notices:
+        severity, text = describe(code)
+        assert severity == SEVERITY_NOTICE and text != code, code
+        assert summary([code]) not in (code, text), code  # a short label of its own
+    assert level(["SystemConnectedToGrid", *notices]) == "notice"
+    # Inputs D–F read like A–C, and the two can be told apart when both are listed.
+    assert describe("PWS_a008_MciPvIrrationalDEF")[1].startswith(
+        describe("PWS_a007_MciPvIrrationalABC")[1].split(" (A–C)")[0])
+    assert summary(["PWS_a007_MciPvIrrationalABC", "PWS_a008_MciPvIrrationalDEF"]) == \
+        "Solar readings implausible · Solar readings implausible (D–F)"
+    # The detector's data codes share one description and keep their numbers.
+    assert len({describe(code)[1] for code in notices[-4:]}) == 1
+    assert summary(notices[-4:]) == "Arc-fault data 1 · Arc-fault data 2 · Arc-fault data 3 · Arc-fault data 6"
+    # A fault by its name: a warning, a problem once it has lasted.
+    assert describe("PWS_a010_AfciFault") == (SEVERITY_WARNING, "The Powerwall's arc-fault detector reported a fault")
+    assert level(["SystemConnectedToGrid", *notices, "PWS_a010_AfciFault"]) == "warning"
+    assert problem_after("PWS_a010_AfciFault", PROBLEM_AFTER) == PROBLEM_AFTER
 
 
 def test_grid_codes_commissioning_and_solar_meter_alerts() -> None:

@@ -123,6 +123,39 @@ def test_validate_write_only_sends_the_tariff() -> None:
     assert errors == ["only tariff_content_v2 can be sent; remove optimization_strategy"]
 
 
+def test_validate_write_refuses_the_read_layout_inside_v2() -> None:
+    """get_tariff's layout placed inside tariff_content_v2 (#52): Tesla answers
+    "Unable to read tou settings payload", so the dry run has to refuse it."""
+    ranges = [{"fromDayOfWeek": 0, "toDayOfWeek": 6, "fromHour": 0, "toHour": 6}]
+    seasons = {"Summer": {"fromMonth": 1, "toMonth": 12, "fromDay": 1, "toDay": 31,
+                          "tou_periods": {"OFF_PEAK": ranges, "ON_PEAK": {"periods": ranges}, "NONE": {}}},
+               "Winter": {"tou_periods": {}}}
+    charges = {"ALL": {"rates": {"ALL": 0}}, "Summer": {"rates": {"OFF_PEAK": 0.07, "ON_PEAK": 0.37}}, "Winter": {}}
+    demand = {"ALL": {"ALL": 0}, "Summer": {}, "Winter": {}}
+    content = {"seasons": seasons, "energy_charges": charges, "demand_charges": demand,
+               "sell_tariff": {"seasons": {"Summer": {"tou_periods": {"OFF_PEAK": ranges, "ON_PEAK": {"periods": 1}}}},
+                               "energy_charges": {"Summer": {"OFF_PEAK": 0.15}}, "demand_charges": demand}}
+    errors = tariff.validate_write({"tariff_content_v2": content})
+    assert errors == [
+        "tariff_content_v2.seasons.Summer.tou_periods: write OFF_PEAK as {\"periods\": [...]}; a list on its own "
+        "is the format get_tariff returns (see docs/tesla-tariff.md)",
+        "tariff_content_v2.sell_tariff.energy_charges.Summer needs a \"rates\" object",
+        "tariff_content_v2.sell_tariff.seasons.Summer.tou_periods: write OFF_PEAK, ON_PEAK as {\"periods\": [...]}; "
+        "a list on its own is the format get_tariff returns (see docs/tesla-tariff.md)",
+    ]
+    # The periods put right: accepted, and the dry run points at the demand charges.
+    seasons["Summer"]["tou_periods"]["OFF_PEAK"] = {"periods": ranges}
+    content["sell_tariff"] = {"seasons": "odd", "energy_charges": [], "demand_charges": demand}
+    assert tariff.validate_write({"tariff_content_v2": content}) == []
+    warnings = tariff.check_write({"tariff_content_v2": content})
+    for name in ("demand_charges", "sell_tariff.demand_charges"):
+        assert f"{name} is in the format get_tariff returns; a write doesn't need it, so leave it out" in warnings
+    # In the write layout, or empty, they pass without a word.
+    content["demand_charges"] = {"ALL": {"rates": {"ALL": 0}}, "Summer": {}}
+    del content["sell_tariff"]
+    assert not any("demand_charges" in w for w in tariff.check_write({"tariff_content_v2": content}))
+
+
 # -- Tesla leaves zero-valued fields out ---------------------------------------
 
 def test_missing_fields_are_zero() -> None:

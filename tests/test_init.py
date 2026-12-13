@@ -55,10 +55,9 @@ async def test_sensors(hass: HomeAssistant, fake_powerwall) -> None:
     firmware = hass.states.get(_eid(hass, "sensor", "firmware_version"))
     assert firmware.state == "26.34.1"
     assert firmware.attributes["build"] == "dcee474d"
-    # Local client: hotspot fallback configured, never cloud mode.
+    # Local client: hotspot fallback configured.
     kw = local(fake_powerwall).kwargs
-    assert kw["wifi_host"] == "192.168.91.1" and kw["failover"] and kw["wifi_v1r_fallback"]
-    assert kw["authpath"].endswith("tesla_tedapi")
+    assert kw["wifi_host"] == "192.168.91.1" and kw["wifi_v1r_fallback"]
 
 
 async def test_settings_local(hass: HomeAssistant, fake_powerwall) -> None:

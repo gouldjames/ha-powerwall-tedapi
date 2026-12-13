@@ -210,7 +210,8 @@ async def test_counter_dip_leaves_today_alone(hass: HomeAssistant, fake_powerwal
 from custom_components.tesla_tedapi.daily import GridCheck  # noqa: E402
 
 
-def _feed(check: GridCheck, start: datetime, minutes: int, watts, counters, *, step: int = 60) -> None:
+def _feed(check: GridCheck, start: datetime, minutes: int, watts, counters, *, step: int = 60,
+          phases: int = 0) -> None:
     """Readings every `step` seconds: power from watts(t) and counters from
     counters(t, imported, exported) given the true energy so far."""
     imported = exported = 0.0
@@ -221,7 +222,7 @@ def _feed(check: GridCheck, start: datetime, minutes: int, watts, counters, *, s
             kwh = p * step / 3_600_000
             imported, exported = (imported + kwh, exported) if p > 0 else (imported, exported - kwh)
         ci, ce = counters(i, imported, exported)
-        check.update(now.date(), p, ci, ce, now)
+        check.update(now.date(), p, ci, ce, now, phases=phases)
 
 
 def test_grid_check_ok_when_the_counters_agree(adelaide) -> None:
@@ -247,16 +248,79 @@ def test_grid_check_mismatch_when_small_flows_count_both_ways(adelaide) -> None:
     assert s["state"] == "mismatch"
     assert s["counter_import_kwh"] - s["power_import_kwh"] == pytest.approx(2.3, abs=0.05)
     assert s["import_difference_pct"] > 10 and s["export_difference_pct"] > 10
+    # One grid phase (or none reported) can't import and export at once.
+    assert s["cross_phase_kwh"] is None and s["grid_phases"] is None
+    assert s["net_difference_kwh"] == pytest.approx(0.0, abs=0.05)
+
+
+def test_grid_check_compares_the_net_on_several_phases(adelaide) -> None:
+    """Three phases: one imports while another exports, which both counters
+    count and the grid power (their sum) doesn't. The net still agrees."""
+    check = GridCheck()
+    start = _at(adelaide, 2026, 11, 2, 0, 0)
+    extra = 2.3 / 1440  # kWh a minute, counted both ways
+    _feed(check, start, 1439, lambda i: 840 if i < 720 else -500,
+          lambda i, a, b: (100 + a + extra * i, 50 + b + extra * i), phases=3)
+    s = check.summary()
+    assert s["state"] == "ok" and s["grid_phases"] == 3
+    assert s["cross_phase_kwh"] == pytest.approx(2.3, abs=0.05)
+    assert s["net_difference_kwh"] == pytest.approx(0.0, abs=0.05)
+    assert s["import_difference_pct"] > 10  # still shown
+
+    # A net that is off is a mismatch: the import counter runs 30 % fast.
+    check = GridCheck()
+    _feed(check, start, 1439, lambda i: 840 if i < 720 else -500,
+          lambda i, a, b: (100 + a * 1.3, 50 + b), phases=3)
+    s = check.summary()
+    assert s["state"] == "mismatch"
+    assert s["net_difference_kwh"] == pytest.approx(0.3 * 10.08, abs=0.1)
+    assert s["cross_phase_kwh"] == pytest.approx(0.0, abs=0.02)  # only one counter is high
+
+    # More than 0.5 kWh apart, but under 10 % of the energy that passed: fine.
+    check = GridCheck()
+    _feed(check, start, 1439, lambda i: 840 if i < 720 else -500,
+          lambda i, a, b: (100 + a * 1.08, 50 + b), phases=3)
+    s = check.summary()
+    assert s["state"] == "ok" and 0.5 < s["net_difference_kwh"] < 1.6
+
+
+def test_grid_check_remembers_the_phases(adelaide) -> None:
+    check = GridCheck()
+    day = _at(adelaide, 2026, 11, 2, 8, 0)
+    check.update(day.date(), 3000, 100.0, 50.0, day, phases=3)
+    # A reading without phase voltages, a missing reading and midnight keep it.
+    check.update(day.date(), 3000, 100.05, 50.0, day + timedelta(minutes=1))
+    check.update(day.date(), None, None, None, day + timedelta(minutes=2), phases=2)
+    tomorrow = _at(adelaide, 2026, 11, 3, 0, 1)
+    check.update(tomorrow.date(), 1000, 100.2, 50.0, tomorrow)
+    assert check.phases == 3 and check.summary()["grid_phases"] == 3
+    copy = GridCheck()
+    copy.restore(check.as_dict())
+    assert copy.phases == 3
+    # Stored by an older version: no phases yet.
+    old = {k: v for k, v in check.as_dict().items() if k != "phases"}
+    copy = GridCheck()
+    copy.restore(old)
+    assert copy.phases == 0 and copy.summary()["cross_phase_kwh"] is None
+
+
+async def test_grid_check_takes_the_phases_from_the_gateway(hass: HomeAssistant, fake_powerwall) -> None:
+    FakePowerwall.extra_packs = {"TESYNC--1232100-00-E--GW1": {
+        "ISLAND_VL1N_Main": 241.2, "ISLAND_VL2N_Main": 239.8, "ISLAND_VL3N_Main": 243.1}}
+    entry = await _setup(hass, V1R)
+    assert entry.runtime_data.coordinator.grid_check.phases == 3
+    state = hass.states.get(_eid(hass, "sensor", "grid_counter_check"))
+    assert state.attributes["grid_phases"] == 3 and state.attributes["cross_phase_kwh"] == 0.0
 
 
 def test_grid_check_needs_enough_data(adelaide) -> None:
     check = GridCheck()
     start = _at(adelaide, 2026, 11, 2, 8, 0)
     _feed(check, start, 30, lambda i: 3000, lambda i, a, b: (a * 2, b))  # way off, but only 30 min
-    assert check.summary()["state"] == "unknown"
+    assert check.summary()["state"] == "collecting"
     check = GridCheck()
     _feed(check, start, 120, lambda i: 100, lambda i, a, b: (a * 2, b))  # 0.2 kWh in 2 hours
-    assert check.summary()["state"] == "unknown"
+    assert check.summary()["state"] == "collecting"
     check.update(None, None, 1, 1, start)  # a missing reading changes nothing
     assert check.summary()["covered_minutes"] == 0
 
@@ -299,7 +363,7 @@ async def test_grid_check_sensor(hass: HomeAssistant, fake_powerwall, hass_stora
     try:
         entry = await _setup(hass, V1R)
         eid = _eid(hass, "sensor", "grid_counter_check")
-        assert hass.states.get(eid).state == "unknown"
+        assert hass.states.get(eid).state == "collecting"
         from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
 
         assert er.async_get(hass).async_get(eid).entity_category == "diagnostic"

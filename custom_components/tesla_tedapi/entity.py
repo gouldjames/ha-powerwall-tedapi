@@ -35,11 +35,13 @@ def unit_identifier(din: str, serial: str) -> str:
 def unit_device(coordinator: TedapiCoordinator, serial: str | None) -> DeviceInfo | None:
     """The device of the Powerwall or Expansion Pack with this serial number,
     linked to the gateway's; None with one device per Powerwall off, or for a
-    unit that isn't among the battery packs read."""
+    unit that is neither among the battery packs read nor a follower in the
+    gateway's config."""
     din = coordinator.din
     if not coordinator.unit_devices or not din or not serial:
         return None
-    pack = ((coordinator.data or {}).get("packs") or {}).get(serial)
+    data = coordinator.data or {}
+    pack = (data.get("packs") or {}).get(serial) or (data.get("follower_units") or {}).get(serial)
     if pack is None:
         return None
     part = str(pack.get("part_number") or "")

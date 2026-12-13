@@ -302,7 +302,7 @@ async def test_local_only_never_reaches_tesla(hass: HomeAssistant, tmp_path: Pat
 
     with (
         patch("custom_components.tesla_tedapi.coordinator.TedapiCoordinator._init_cloud", record("owner_api")),
-        patch.object(tesla_cloud, "_call", record("tesla_cloud")),
+        patch("aiopytedapi.cloud.open_client", record("tesla_cloud")),
         patch.object(fleet_mod.FleetApi, "request", fleet_request),
     ):
         entry = await _setup(hass, V1R, {"power_interval": 5})

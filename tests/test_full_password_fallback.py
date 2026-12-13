@@ -305,10 +305,10 @@ async def test_new_key_is_checked_with_the_customer_password(
 def test_extras_signed_client_uses_the_customer_password() -> None:
     from custom_components.tesla_tedapi import client  # noqa: PLC0415
 
-    kwargs = client.local_kwargs("v1r", "h", PWD, "/k", "UTC", customer_pwd=CUSTOMER)
+    kwargs = client.local_kwargs("v1r", "h", PWD, "/k", customer_pwd=CUSTOMER)
     assert kwargs["password"] == CUSTOMER and kwargs["gw_pwd"] == PWD
-    assert client.local_kwargs("wifi", "h", PWD, "", "UTC", customer_pwd=CUSTOMER)["password"] == ""
-    assert client.local_kwargs("v1r", "h", PWD, "/k", "UTC")["password"] == ""
+    assert client.local_kwargs("wifi", "h", PWD, "", customer_pwd=CUSTOMER)["password"] == ""
+    assert client.local_kwargs("v1r", "h", PWD, "/k")["password"] == ""
 
 
 async def test_reauth_keeps_and_diagnostics_flag_the_customer_password(hass: HomeAssistant, fake_gateway,

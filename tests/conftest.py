@@ -1,9 +1,11 @@
-"""Fixtures: a fake pypowerwall so no test talks to a real Powerwall.
+"""Fixtures: a fake Powerwall so no test talks to a real one.
 
-The fake follows pypowerwall 0.22's behaviour where the integration depends on
-it: v1r refuses to start without a password, Powerwall 3 vitals use
-pypowerwall's PVAC_*_A..F field names, and an unset export rule in the gateway
-config reads as "battery_ok"."""
+FakePowerwall is shaped like pypowerwall's client, which aiopytedapi's
+Powerwall follows call for call: the signed connection refuses to start
+without a password, Powerwall 3 vitals use the PVAC_*_A..F field names, and
+an unset export rule in the gateway config reads as "battery_ok". The
+integration reaches it through FakeLibraryPowerwall (aiopytedapi.Powerwall's
+awaited calls) and FakeSite (aiopytedapi's Owner API site client)."""
 from __future__ import annotations
 
 import asyncio
@@ -15,6 +17,24 @@ from unittest.mock import patch
 import pytest
 
 DIN = "1707000-11-J--TG0123456789AB"
+
+
+# The real ones, for tests of the cloud backup's own client (the fake_powerwall
+# fixture replaces them).
+REAL_SITE_CLIENT = __import__("aiopytedapi.cloud", fromlist=["EnergySiteClient"]).EnergySiteClient
+REAL_LOAD_TOKEN = __import__("aiopytedapi.cloud", fromlist=["load_token"]).load_token
+REAL_LOAD_KEY = __import__("custom_components.tesla_tedapi.extras", fromlist=["load_key"]).load_key
+
+
+def tesla_http(handler):
+    """Patch for tesla_cloud's calls to Tesla: its HTTP client answers from
+    handler(request) -> httpx.Response, without a network."""
+    import httpx
+
+    async def open_client(**kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    return patch("aiopytedapi.cloud.open_client", open_client)
 
 # A Tesla tariff as get_tariff returns it (read format, "v1"): free 11-14,
 # peak 16-23, shoulder otherwise; 2c feed-in at peak.
@@ -40,14 +60,15 @@ CERT = "c" * 64
 
 
 class FakePowerwall:
-    """Stands in for pypowerwall.Powerwall (local and cloud)."""
+    """The Powerwall behind the fakes: the gateway (local) or the site in
+    the Tesla cloud (cloudmode)."""
 
     instances: list[FakePowerwall] = []
     fail_local = False
     # Only the signed (v1r) client fails: the gateway refuses the key, while
     # the Wi-Fi password client still works (2.9.0).
     fail_signed = False
-    # pypowerwall's signed client has failed over to the Wi-Fi fallback address.
+    # The signed client has failed over to the Wi-Fi fallback address.
     lan_failed = False
     soe = 52.5  # raw gateway scale -> 50.0 on the app scale
     tedapi_mode = "v1r"
@@ -66,10 +87,14 @@ class FakePowerwall:
     storm_capable = True
     backup_events: dict | None = None
     extra_packs: dict[str, dict] = {}
-    # pypowerwall's signed (v1r) client flags, when set: key_unknown, pending_verification.
+    # What the gateway says about the signed client's key, when set:
+    # key_unknown, pending_verification (it then refuses every call).
     v1r_flags: dict[str, bool] | None = None
     # The gateway config's battery_blocks (several Powerwall 3s).
     battery_blocks: list[dict] = []
+    # A gateway that answers a signed connection without the customer login
+    # with "log in first" (aiopytedapi 0.3.2).
+    login_required = False
     # on_grid_solar_curtailment_enabled: kept in site_info only while on.
     curtailment = False
     config_writes_ok = True
@@ -86,20 +111,21 @@ class FakePowerwall:
     def __init__(self, host: str = "", cloudmode: bool = False, **kwargs: Any) -> None:
         self.kwargs = {"host": host, "cloudmode": cloudmode, **kwargs}
         self.mode = "cloud" if cloudmode else "local"
-        if not cloudmode and kwargs.get("rsa_key_path") and not (kwargs.get("password") or kwargs.get("gw_pwd")):
-            # pypowerwall: connect() logs this and leaves no client.
-            raise ValueError("v1r mode requires password or gw_pwd")
+        no_login = kwargs.get("customer_login") is False
+        if no_login and (kwargs.get("password") or not kwargs.get("din")):
+            raise ValueError("customer_login=False takes the DIN and no customer password")
+        if (not cloudmode and kwargs.get("rsa_key_path") and not no_login
+                and not (kwargs.get("password") or kwargs.get("gw_pwd"))):
+            raise ValueError("the signed connection needs the customer password or the gateway Wi-Fi password")
         self.client = SimpleNamespace(tedapi=SimpleNamespace(get_config=self._config,
                                                              _write_config=self._write_config),
                                       get_site_config=self._site_config,
                                       get_site_power=self._site_power,
                                       site=SimpleNamespace(api=self._site_api),
                                       pwcachetime={})
-        if FakePowerwall.v1r_flags is not None:
-            self.client.tedapi.v1r_transport = SimpleNamespace(**FakePowerwall.v1r_flags)
         self.client.tedapi.lan_failed = FakePowerwall.lan_failed
         self.tedapi_mode = None if cloudmode else (
-            "v1r" if kwargs.get("rsa_key_path") else "wifi")
+            "v1r" if kwargs.get("rsa_key_path") else "full")
         if not cloudmode and FakePowerwall.fail_local:
             raise ConnectionError("unreachable")
         if not cloudmode and FakePowerwall.fail_signed and kwargs.get("rsa_key_path"):
@@ -142,12 +168,15 @@ class FakePowerwall:
         return True
 
     def _site_config(self, force=False):
-        """pypowerwall cloud client: the Owner API site_info."""
+        """The Owner API site_info."""
         if FakePowerwall.cloud_reads_fail:
             return None
         return {"response": {
+            "default_real_mode": self.settings["mode"],
+            "backup_reserve_percent": self.settings["reserve"],
             "user_settings": {"storm_mode_enabled": self.settings.get("storm", False)},
             "components": {
+                "disallow_charge_from_grid_with_solar_installed": not self.settings["grid_charging"],
                 "customer_preferred_export_rule": self.settings["grid_export"],
                 "non_export_configured": FakePowerwall.non_export_configured,
                 "storm_mode_capable": FakePowerwall.storm_capable,
@@ -314,6 +343,141 @@ class FakePowerwall:
         return {"mode": 1, "force": False, "result": 1} if FakePowerwall.contactor_answers else None
 
 
+class FakeLibraryPowerwall:
+    """Stands in for aiopytedapi.Powerwall (client.py): its awaited calls
+    answer from a FakePowerwall, which the tests set up, patch and inspect."""
+
+    def __init__(self, session, host: str = "", *, key=None, **kwargs: Any) -> None:
+        if key is not None:
+            kwargs["rsa_key_path"] = key.path
+        self.fake = FakePowerwall(host=host, **kwargs)
+
+    @property
+    def tedapi_mode(self) -> str:
+        return self.fake.tedapi_mode
+
+    @property
+    def lan_failed(self) -> bool:
+        return self.fake.client.tedapi.lan_failed
+
+    def _refuse_key(self) -> None:
+        from aiopytedapi import CustomerLoginRequiredError, KeyNotAuthorizedError, KeyPendingVerificationError
+
+        if FakePowerwall.login_required and self.fake.kwargs.get("customer_login") is False:
+            raise CustomerLoginRequiredError("the gateway asked for the customer login (HTTP 403)")
+        flags = FakePowerwall.v1r_flags or {}
+        if flags.get("pending_verification"):
+            raise KeyPendingVerificationError("the key is registered but not verified yet", "fingerprint")
+        if flags.get("key_unknown"):
+            raise KeyNotAuthorizedError("the gateway does not accept this key", "fingerprint")
+
+    async def get_config(self, force: bool = False):
+        self._refuse_key()
+        return self.fake.client.tedapi.get_config()
+
+    async def write_config(self, updates):
+        self._refuse_key()
+        return self.fake.client.tedapi._write_config(updates)
+
+    def __getattr__(self, name: str):
+        getattr(self.fake, name)  # AttributeError for a call the fake doesn't know
+
+        async def call(*args: Any, **kwargs: Any):
+            self._refuse_key()
+            return getattr(self.fake, name)(*args, **kwargs)
+
+        return call
+
+
+class FakeSite:
+    """Stands in for aiopytedapi.cloud.EnergySiteClient (the Owner API cloud
+    backup), over a FakePowerwall in cloud mode: its settings, its writes and
+    what its Owner API answers (_site_config, _site_power)."""
+
+    def __init__(self, api, *, site_id=None, **kwargs: Any) -> None:
+        self.api = api
+        self.fake = FakePowerwall(cloudmode=True, siteid=site_id)
+
+    async def connect(self):
+        return None
+
+    @staticmethod
+    def _response(data, what: str) -> dict:
+        from aiopytedapi.cloud import CloudResponseError
+
+        if not data:
+            raise CloudResponseError(f"the {what} answer has no response object")
+        return data["response"]
+
+    @staticmethod
+    def _accepted(result):
+        from aiopytedapi.cloud import CloudCommandError
+
+        if result is None:
+            raise CloudCommandError("Tesla did not accept the change", None)
+        return result
+
+    async def get_site_info(self, force=False):
+        return self._response(self.fake.client.get_site_config(), "site_info")
+
+    async def get_live_status(self, force=False):
+        return self._response(self.fake.client.get_site_power(), "live_status")
+
+    async def get_tariff(self, force=False):
+        from aiopytedapi.cloud import CloudResponseError
+
+        tariff = self.fake.get_tariff(force=force)
+        if tariff is None:
+            raise CloudResponseError("the tariff answer is not an object")
+        return tariff
+
+    async def set_mode(self, mode):
+        return self._accepted(self.fake.set_mode(mode))
+
+    async def set_reserve(self, percent):
+        return self._accepted(self.fake.set_reserve(percent))
+
+    async def set_grid_charging(self, enabled):
+        return self._accepted(self.fake.set_grid_charging(enabled))
+
+    async def set_grid_export(self, rule):
+        return self._accepted(self.fake.set_grid_export(rule))
+
+    async def set_storm_watch(self, enabled):
+        return self.fake._site_api("STORM_MODE_SETTINGS", enabled=enabled)["response"]
+
+    async def set_off_grid_reserve(self, percent):
+        return self.fake._site_api("OFF_GRID_VEHICLE_CHARGING_RESERVE",
+                                   off_grid_vehicle_charging_reserve_percent=percent)["response"]
+
+    async def set_tariff(self, tou_settings):
+        return self._accepted(self.fake.set_tariff(tou_settings))
+
+
+class FakeHttp:
+    """The HTTP client for Tesla: nothing is sent through it."""
+
+    closed = 0
+
+    async def aclose(self) -> None:
+        FakeHttp.closed += 1
+
+
+def saved_token(path: str, email: str | None = None):
+    """Stands in for aiopytedapi.cloud.load_token: every account has a token
+    that is good for hours."""
+    import time
+
+    from aiopytedapi.cloud import SSO_BASE_URL, OwnerToken
+
+    return email, OwnerToken(access_token="access", refresh_token="refresh",
+                             expires_at=int(time.time()) + 8 * 3600), SSO_BASE_URL
+
+
+async def open_fake_http(**kwargs: Any) -> FakeHttp:
+    return FakeHttp()
+
+
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
@@ -364,6 +528,7 @@ def fake_powerwall():
     FakePowerwall.extra_packs = {}
     FakePowerwall.v1r_flags = None
     FakePowerwall.battery_blocks = []
+    FakePowerwall.login_required = False
     FakePowerwall.curtailment = False
     FakePowerwall.config_writes_ok = True
     FakePowerwall.grid = "UP"
@@ -372,7 +537,13 @@ def fake_powerwall():
     FakePowerwall.tariff = copy.deepcopy(TARIFF)
     FakePowerwall.tariff_applied = None
     FakePowerwall.tariff_writes_ok = True
-    with patch("pypowerwall.Powerwall", FakePowerwall):
+    FakeHttp.closed = 0
+    with patch("custom_components.tesla_tedapi.client.Powerwall", FakeLibraryPowerwall), \
+            patch("custom_components.tesla_tedapi.client.load_key",
+                  lambda path: SimpleNamespace(path=path, public_key_der=b"this-key")), \
+            patch("aiopytedapi.cloud.EnergySiteClient", FakeSite), \
+            patch("aiopytedapi.cloud.load_token", saved_token), \
+            patch("aiopytedapi.cloud.open_client", open_fake_http):
         yield FakePowerwall
 
 
@@ -382,7 +553,7 @@ class FakeGateway:
     password = "ABCDE12345"
     reachable = True
     din = DIN
-    # Whether the gateway answers at all when pypowerwall's connection fails
+    # Whether the gateway answers at all when the local client's connection fails
     # (gateway.answers): no, unless a test says so.
     answers = False
 
@@ -636,7 +807,8 @@ class FakeTedapi:
         def client(key: bytes, fp: str, state: str) -> AuthorizedClient:
             return AuthorizedClient(
                 fingerprint=fp, type="AUTHORIZED_CLIENT_TYPE_CUSTOMER_MOBILE_APP", key_type="AUTHORIZED_KEY_TYPE_RSA",
-                roles=(), state=f"AUTHORIZED_CLIENT_STATE_{state}", verification="", authorized_by=None,
+                roles=("AUTHORIZATION_ROLE_CUSTOMER",), state=f"AUTHORIZED_CLIENT_STATE_{state}", verification="",
+                authorized_by=None,
                 added_time=datetime(2026, 11, 1, tzinfo=UTC), public_key=key, description="Phone")
 
         return AuthorizedClients(clients=(client(b"this-key", "a" * 64, "VERIFIED"),
