@@ -61,7 +61,7 @@ Nothing in the topics or payloads identifies your Powerwall or network: no gatew
 Off by default, with two switches in **Configure → MQTT** (publishing must be on too):
 
 - **Accept setting commands**: `set_mode`, `set_reserve`, `set_grid_charging`, `set_grid_export`.
-- **Accept battery control commands** (only with setting commands on): `dispatch`, `freeze`, `charge_to`, `discharge_to`, `resume`, `start_max_backup`, `cancel_max_backup`. Read [Safety](safety.md) first.
+- **Accept battery control commands** (only with setting commands on, and a **Command secret**): `dispatch`, `freeze`, `charge_to`, `discharge_to`, `resume`, `start_max_backup`, `cancel_max_backup`. Read [Safety](safety.md) first.
 
 Publish a JSON object to `<base>/cmd/<command>`. Each runs the same code as the entity or [action](actions.md) it stands for, so every check and limit applies (largest dispatch power, discharges stop at the backup reserve, a battery level that's too old stops a dispatch, settings need the signed connection or a cloud backup). Going off-grid and site limits aren't offered over MQTT.
 
@@ -77,22 +77,76 @@ Publish a JSON object to `<base>/cmd/<command>`. Each runs the same code as the 
 | `resume`, `cancel_max_backup` | none |
 | `start_max_backup` | `duration_minutes` |
 
-Optional in every command: `id` (sent back in the answer) and `token` (see below). The answer goes to `<base>/cmd/result` (not retained):
+Optional in every command: `id`, sent back in the answer. The answer goes to `<base>/cmd/result` (not retained):
 
 ```json
 {"id": "a1", "action": "set_reserve", "ok": false, "error": "invalid_arguments",
  "message": "value must be at most 100 for dictionary value @ data['percent']", "schema": 1, "ts": "…"}
 ```
 
-`error` is `null` when it worked; otherwise `invalid_json`, `unknown_action`, `not_enabled`, `unauthorized`, `retained`, `invalid_arguments`, or the reason the integration gives (for example `settings_need_control`).
+`error` is `null` when it worked; otherwise `invalid_json`, `unknown_action`, `not_enabled`, `secret_required` (a battery control command with no secret set), `signature_required`, `unauthorized`, `expired`, `replayed`, `too_many_commands` (these five: see [Signed commands](#signed-commands)), `retained`, `invalid_arguments`, or the reason the integration gives (for example `settings_need_control`).
 
-**Who can send them:** anyone who can publish to your broker. Limit that with the broker's access rules (for example only your Home Assistant and your automation user may publish to `<base>/cmd/#`), and set a **Command secret**: then a command runs only with `"token": "<secret>"`. A retained command is never run: it would run again at every restart.
+**Who can send them:** anyone who can publish to your broker. Limit that with the broker's access rules (for example only your Home Assistant and your automation user may publish to `<base>/cmd/#`), and set a **Command secret**. Battery control commands need one: without it they are refused (`secret_required`), with a repair. A retained command is never run: it would run again at every restart.
 
-Example, from the command line:
+Without a secret, a command is the JSON object of its fields:
 ```bash
 mosquitto_pub -h <broker> -u <user> -P <password> -t 'tesla_tedapi/powerwall/cmd/set_reserve' \
-  -m '{"id": "1", "percent": 30, "token": "<secret>"}'
+  -m '{"id": "1", "percent": 30}'
 ```
+
+### Signed commands
+
+With a **Command secret**, every command, setting commands too, is signed with it; the secret itself is never sent, so reading the command topics doesn't reveal it, and a command read off the broker can't be sent again. Publish to `<base>/cmd/<command>`:
+
+```json
+{"ts": 1765540000, "body": "{\"id\":\"1\",\"percent\":30}", "sig": "84b743e9…"}
+```
+
+- `body`: the command's fields, with its `id`, as a JSON object in a string.
+- `ts`: the time, in whole Unix seconds.
+- `sig`: the HMAC-SHA256, with the secret, of the topic, `ts` and `body` joined by newlines (`<base>/cmd/<command>\n<ts>\n<body>`), in hex.
+
+Refused:
+- `signature_required`: no `sig` (the `"token": "<secret>"` field of earlier versions is no longer enough).
+- `unauthorized`: the signature doesn't match: another secret, a signature made for another command or base topic, or a changed `body` or `ts`.
+- `expired`: `ts` is more than 60 seconds from Home Assistant's clock, or from before the integration last started or reloaded. Keep the clocks in sync (NTP), and sign again rather than resend.
+- `replayed`: the same signature was already used. To send the same command twice within a second, give each its own `id`.
+- `too_many_commands`: more than 512 signed commands within about a minute.
+
+From the command line (with openssl and jq):
+```bash
+secret='<secret>'
+topic='tesla_tedapi/powerwall/cmd/set_reserve'
+body='{"id":"1","percent":30}'
+ts=$(date +%s)
+sig=$(printf '%s\n%s\n%s' "$topic" "$ts" "$body" | openssl dgst -sha256 -hmac "$secret" | awk '{print $NF}')
+mosquitto_pub -h <broker> -u <user> -P <password> -t "$topic" \
+  -m "$(jq -nc --arg body "$body" --argjson ts "$ts" --arg sig "$sig" '{ts: $ts, body: $body, sig: $sig}')"
+```
+
+Python:
+```python
+import hashlib, hmac, json, time
+
+def signed(topic: str, fields: dict, secret: str) -> str:
+    """The payload to publish to topic."""
+    body = json.dumps(fields)
+    ts = int(time.time())
+    sig = hmac.new(secret.encode(), f"{topic}\n{ts}\n{body}".encode(), hashlib.sha256).hexdigest()
+    return json.dumps({"ts": ts, "body": body, "sig": sig})
+```
+
+Node-RED: a *function* node, with `crypto` added under *Modules* on its *Setup* tab and the secret in an environment variable `TEDAPI_MQTT_SECRET` (on the flow, in its properties), before an *mqtt out* node:
+```js
+const topic = 'tesla_tedapi/powerwall/cmd/set_reserve';
+const body = JSON.stringify({id: msg._msgid, percent: 30});
+const ts = Math.floor(Date.now() / 1000);
+const sig = crypto.createHmac('sha256', env.get('TEDAPI_MQTT_SECRET'))
+    .update(`${topic}\n${ts}\n${body}`).digest('hex');
+return {topic, payload: JSON.stringify({ts, body, sig})};
+```
+
+To check your own client: with the secret `s3cr€t`, the topic `tesla_tedapi/powerwall/cmd/set_reserve`, `ts` 1765540000 and the body `{"id":"1","percent":30}`, `sig` is `84b743e9b05a053b247fbb500574874f6f5e02391817417d82782c3be06795ab`. The command line, Python and Node.js code above gave that signature, and the integration's tests check that it accepts it.
 
 ## Examples
 

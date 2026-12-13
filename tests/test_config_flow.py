@@ -18,7 +18,7 @@ import voluptuous_serialize
 from custom_components.tesla_tedapi import config_flow, tesla_cloud
 from custom_components.tesla_tedapi.const import DOMAIN
 
-from .conftest import DIN, tesla_http
+from .conftest import CERT, DIN, tesla_http
 
 CLOUD = "custom_components.tesla_tedapi.config_flow.tesla_cloud"
 PWD = "ABCDE12345"
@@ -227,11 +227,12 @@ async def test_scan(hass: HomeAssistant) -> None:
 
 
 async def test_dhcp_follows_new_address(hass: HomeAssistant, caplog) -> None:
-    """A known gateway (by its MAC) is followed to its new address, without
-    sending it the password. The log names the entry, not its DIN (2.8.2)."""
+    """A known gateway (by its MAC, and the certificate it presents) is
+    followed to its new address, without sending it the password. The log
+    names the entry, not its DIN (2.8.2)."""
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DIN, data={
         "connection_mode": "v1r", "host": "192.168.1.50", "gw_pwd": PWD, "rsa_key_path": "/k",
-        "macs": ["aabbccddeeff"]})
+        "macs": ["aabbccddeeff"], "gateway_cert": CERT})
     entry.add_to_hass(hass)
     with patch(SETUP, return_value=True), patch.object(config_flow, "_check_gateway") as check:
         result = await hass.config_entries.flow.async_init(

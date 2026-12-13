@@ -73,7 +73,7 @@ To keep the sign-in but not use it, choose **Configure → Cloud backup → None
 
 | Field | |
 |---|---|
-| **Gateway address** | The gateway's address on your home network. You rarely need this: a new address is picked up by itself through DHCP discovery once the gateway's MAC address is known. |
+| **Gateway address** | The gateway's address on your home network. You rarely need this: a new address is picked up by itself through DHCP discovery once the gateway's MAC address and certificate are known. |
 | **Gateway password** | The whole QR-sticker password (upper case). Most gateways only use its last 5 characters, so those alone work too; some need the whole password. On a Backup Gateway 1 (part number `1118431-…`) it's usually the Legacy password set in the Tesla One app, not the sticker password. See [Which password?](setup.md#which-password) |
 | **Signed connection without the customer login** | For a gateway that refuses the login when you don't have its customer password. Signed only; the **Customer password** field is then ignored, and the [sensors made from the energy counters](entities.md) aren't created. Untick it to use the login again. See [Which password?](setup.md#which-password) |
 | **Customer password** (optional) | Only if the gateway's customer login password was changed and no longer matches the sticker, or the gateway no longer takes its default password (some do since firmware 24.36). Used as it is for that login; the sticker password is still needed for the Powerwall's Wi-Fi, and is checked at the Wi-Fi fallback address if you enter one and it answers. Leave it empty otherwise. |

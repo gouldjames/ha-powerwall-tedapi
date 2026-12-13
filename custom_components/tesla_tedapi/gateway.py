@@ -6,8 +6,10 @@ blocking; run in the executor."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
+import socket
 import ssl
 from typing import Any
 import urllib.error
@@ -58,6 +60,20 @@ def _context() -> ssl.SSLContext:
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     return ctx
+
+
+def cert_fingerprint(host: str, timeout: float = TIMEOUT) -> str | None:
+    """SHA-256 (hex) of the TLS certificate the device at host presents on
+    port 443, or None without an answer. Nothing is sent but the handshake:
+    no password, no request."""
+    try:
+        with socket.create_connection((host, 443), timeout=timeout) as sock, \
+                _context().wrap_socket(sock) as tls:
+            der = tls.getpeercert(binary_form=True)
+    except (OSError, ValueError) as err:
+        _LOGGER.debug("No certificate from the gateway: %s", err)
+        return None
+    return hashlib.sha256(der).hexdigest() if der else None
 
 
 def _request(host: str, path: str, body: dict[str, Any] | None = None,

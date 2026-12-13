@@ -172,7 +172,7 @@ The flows are the energy delivered at the gateway. **Home energy consumed** and 
 
 ## Phases and meters
 
-Created only for what the gateway reports **and** is in use (🔍): a phase with voltage on it, a current transformer with current through it. Which signals there are depends on the hardware: a Backup Gateway's own meters report them; a Powerwall 3 on its own may report none, and then there are no sensors here. Reports welcome ([hardware report](https://github.com/cnapagoda/ha-powerwall-tedapi/issues/new?template=hardware_report.yml)).
+Created only for what the gateway reports **and** is in use (🔍): a phase with voltage on it, a current transformer with current through it. Which signals there are depends on the hardware: a Backup Gateway's own meters report them; a Powerwall 3 on its own may report none, and then there are no sensors here. Reports welcome ([hardware report](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues/new?template=hardware_report.yml)).
 
 | Entity | Example entity ID | Unit | Notes |
 |---|---|---|---|

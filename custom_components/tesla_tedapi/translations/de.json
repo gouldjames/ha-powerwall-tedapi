@@ -373,13 +373,13 @@
           "mqtt_base_topic": "Basisthema",
           "mqtt_commands": "Einstellungsbefehle annehmen",
           "mqtt_battery_commands": "Befehle zur Batteriesteuerung annehmen",
-          "mqtt_secret": "Befehlsgeheimnis (optional)"
+          "mqtt_secret": "Befehlsgeheimnis"
         },
         "data_description": {
           "mqtt_base_topic": "Nachrichten gehen an `Basis/power`, /battery, /energy, /settings, /status und /event/…. Buchstaben, Ziffern, _ und -, getrennt durch /. Jede Powerwall braucht ein eigenes.",
-          "mqtt_commands": "Betriebsmodus, Notstromreserve, Netzladen und Netzeinspeisung, über `Basis/cmd/…`, mit denselben Prüfungen wie die Entitäten. Braucht eingeschaltete Veröffentlichung. Jeder, der an deinen Broker veröffentlichen kann, kann sie nutzen: schränke das mit den Zugriffsregeln des Brokers ein oder setze ein Geheimnis.",
+          "mqtt_commands": "Betriebsmodus, Notstromreserve, Netzladen und Netzeinspeisung, über `Basis/cmd/…`, mit denselben Prüfungen wie die Entitäten. Braucht eingeschaltete Veröffentlichung. Jeder, der an deinen Broker veröffentlichen kann, kann sie nutzen: schränke das mit den Zugriffsregeln des Brokers ein und setze ein Geheimnis.",
           "mqtt_battery_commands": "Batteriesteuerung, Laden und Entladen auf einen Stand, Fortsetzen und maximale Reserve, mit allen Grenzen der Aktionen. Nur mit eingeschalteten Einstellungsbefehlen. Lies zuerst „Sicherheit“.",
-          "mqtt_secret": "Wenn gesetzt, läuft ein Befehl nur, wenn sein Feld token übereinstimmt."
+          "mqtt_secret": "Mit einem Geheimnis muss jeder Befehl damit signiert sein (HMAC-SHA256, wie in der MQTT-Dokumentation der Integration); das Geheimnis selbst wird nie gesendet. Pflicht für Befehle zur Batteriesteuerung."
         }
       },
       "cloud_backup": {
@@ -441,7 +441,8 @@
       "invalid_token": "Tesla hat diesen Refresh-Token nicht akzeptiert. Er ist vielleicht abgelaufen oder wurde von einer anderen App verwendet: hol dir einen neuen aus deiner Token-App. Der Anmeldelink ist unverändert.",
       "invalid_callback": "Das ist keine Anmeldeadresse vom Link oben. Füge die vollständige Adresse `tesla://auth/callback?code=…` von diesem Link ein (ein älterer Link funktioniert nicht mehr) oder einen Refresh-Token. Der Link ist unverändert.",
       "invalid_base_topic": "Buchstaben, Ziffern, _ und -, getrennt durch / (keine Leerzeichen, + oder #, kein / am Anfang oder Ende).",
-      "base_topic_in_use": "Eine andere Powerwall veröffentlicht bereits unter diesem Basisthema."
+      "base_topic_in_use": "Eine andere Powerwall veröffentlicht bereits unter diesem Basisthema.",
+      "secret_required": "Befehle zur Batteriesteuerung brauchen ein Befehlsgeheimnis."
     },
     "abort": {
       "no_sites": "In diesem Tesla-Konto wurde keine Powerwall gefunden. Melde dich mit dem Tesla-Konto an, dem die Powerwall gehört (dem, das sie in der Tesla-App anzeigt).",
@@ -1181,6 +1182,15 @@
     },
     "off_grid_daily_limit": {
       "message": "Die heute erlaubte netzgetrennte Zeit zur Abregelung ({minutes} min) ist aufgebraucht."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "Die Backup-Reserve wurde nicht vom Gateway gelesen, daher kann die Entladung nicht an ihr anhalten. Versuche es erneut, sobald das Gateway antwortet, oder gib min_soc an."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "Die Backup-Reserve wurde nicht vom Gateway gelesen, daher kann sich der Inselbetrieb nicht an ihr wieder mit dem Netz verbinden. Versuche es erneut, sobald das Gateway antwortet, oder gib min_soc an."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "Der Batteriestand wurde in letzter Zeit nicht vom Gateway gelesen, daher kann der Wiederverbindungsstand nicht geprüft werden. Versuche es erneut, sobald das Gateway antwortet."
     }
   },
   "services": {
@@ -1582,7 +1592,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla hat einen anderen Tarif gespeichert",
-      "description": "Der Tarif wurde über {backend} gesendet, aber die von Tesla zurückgegebenen Preise weichen ab. Prüfe den Tarif in der Tesla-App; dieser Hinweis verschwindet, sobald Tesla die gesendeten Preise zeigt."
+      "description": "Der Tarif wurde über {backend} gesendet, aber die von Tesla zurückgegebenen Preise oder ihre Zeiten weichen ab. Prüfe den Tarif in der Tesla-App; dieser Hinweis verschwindet, sobald Tesla den gesendeten Tarif zeigt."
     },
     "battery_commands_not_granted": {
       "title": "Powerwall-Firmware lehnt Batteriebefehle ab",
@@ -1615,6 +1625,14 @@
     "wrong_gateway": {
       "title": "Unter der Adresse von {name} antwortet eine andere Powerwall",
       "description": "Das Gateway unter der für {name} eingetragenen Adresse ist eine andere Powerwall (ihre Kennung passt nicht), zum Beispiel nachdem der Router die Adresse einem anderen Gerät gegeben hat. Von ihm wird nichts gelesen und nichts an es gesendet. Trage unter **Neu konfigurieren** die richtige Adresse ein (eine feste Adresse oder DHCP-Reservierung für das Gateway verhindert das). Dieser Hinweis verschwindet, sobald das eigene Gateway von {name} dort wieder antwortet."
+    },
+    "mqtt_battery_secret": {
+      "title": "MQTT-Batteriebefehle brauchen ein Geheimnis",
+      "description": "Befehle zur Batteriesteuerung über MQTT sind für {name} eingeschaltet, aber es ist kein Befehlsgeheimnis gesetzt, daher werden sie abgelehnt (`secret_required`): Jeder, der an den Broker veröffentlichen kann, könnte die Batterie entladen oder laden. Setze ein Befehlsgeheimnis in den Optionen der Integration (**Konfigurieren → MQTT**) und signiere die Befehle damit (siehe die MQTT-Dokumentation der Integration), oder schalte die Befehle zur Batteriesteuerung aus. Einstellungsbefehle funktionieren weiterhin."
+    },
+    "gateway_address_changed": {
+      "title": "Das Gateway von {name} hat vielleicht eine neue Adresse",
+      "description": "Ein Gerät mit der Netzwerkadresse (MAC) des Gateways von {name} ist unter einer neuen IP-Adresse aufgetaucht, konnte aber nicht zeigen, dass es dieses Gateway ist: Es zeigt nicht das Zertifikat, das das Gateway unter seiner Adresse hatte, oder es wurde noch keins erfasst. Daher wurde die Adresse nicht geändert und das Passwort des Gateways nicht dorthin gesendet. Ist das Gateway wirklich umgezogen, trage unter **Neu konfigurieren** seine neue Adresse ein (eine feste Adresse oder DHCP-Reservierung für das Gateway verhindert das). Dieser Hinweis verschwindet, sobald das Gateway von {name} wieder unter seiner Adresse antwortet."
     }
   },
   "selector": {
@@ -1785,7 +1803,8 @@
         "completed": "Zeit abgelaufen",
         "min_soc": "Batterie auf Wiederverbindungsgrenze",
         "requested": "Wiederverbindung angefordert",
-        "reconnected_elsewhere": "anderswo wieder verbunden"
+        "reconnected_elsewhere": "anderswo wieder verbunden",
+        "no_reading": "kein aktueller Batteriestand"
       }
     },
     "site_limit_direction": {

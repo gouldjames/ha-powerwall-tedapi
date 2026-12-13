@@ -33,4 +33,4 @@ On **Grid export mode** and **Grid charging**:
 
 ## Is this a problem with my Powerwall?
 
-It seems to be firmware behaviour, not a fault. If you see `restored_count` climbing on a Powerwall 2 or Powerwall+, or on firmware other than 26.x, a [hardware report](https://github.com/cnapagoda/ha-powerwall-tedapi/issues/new?template=hardware_report.yml) helps.
+It seems to be firmware behaviour, not a fault. If you see `restored_count` climbing on a Powerwall 2 or Powerwall+, or on firmware other than 26.x, a [hardware report](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues/new?template=hardware_report.yml) helps.

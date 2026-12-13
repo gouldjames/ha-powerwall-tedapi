@@ -373,13 +373,13 @@
           "mqtt_base_topic": "Base topic",
           "mqtt_commands": "Accept setting commands",
           "mqtt_battery_commands": "Accept battery control commands",
-          "mqtt_secret": "Command secret (optional)"
+          "mqtt_secret": "Command secret"
         },
         "data_description": {
           "mqtt_base_topic": "Messages go to `base/power`, /battery, /energy, /settings, /status and /event/…. Letters, digits, _ and -, separated by /. Each Powerwall needs its own.",
-          "mqtt_commands": "Operation mode, backup reserve, grid charging and grid export, from `base/cmd/…`, with the same checks as the entities. Needs publishing on. Anyone who can publish to your broker can use them: restrict it with the broker's access rules, or set a secret.",
+          "mqtt_commands": "Operation mode, backup reserve, grid charging and grid export, from `base/cmd/…`, with the same checks as the entities. Needs publishing on. Anyone who can publish to your broker can use them: restrict it with the broker's access rules, and set a secret.",
           "mqtt_battery_commands": "Battery dispatch, charge to and discharge to a level, resume, and max backup, with every limit of the actions. Only with setting commands on. Read Safety first.",
-          "mqtt_secret": "When set, a command runs only if its token field matches."
+          "mqtt_secret": "With a secret, every command must be signed with it (HMAC-SHA256, as in the integration's MQTT documentation); the secret itself is never sent. Required for battery control commands."
         }
       },
       "cloud_backup": {
@@ -441,7 +441,8 @@
       "invalid_token": "Tesla did not accept that refresh token. It may have expired or been used by another app: get a new one from your token app. The sign-in link has not changed.",
       "invalid_callback": "That is not a sign-in address from the link above. Paste the full `tesla://auth/callback?code=…` address from this link (an older link no longer works), or a refresh token. The link has not changed.",
       "invalid_base_topic": "Use letters, digits, _ and -, separated by / (no spaces, + or #, and no / at either end).",
-      "base_topic_in_use": "Another Powerwall already publishes under this base topic."
+      "base_topic_in_use": "Another Powerwall already publishes under this base topic.",
+      "secret_required": "Battery control commands need a command secret."
     },
     "abort": {
       "no_sites": "No Powerwall was found on this Tesla account. Sign in with the Tesla account that owns the Powerwall (the one that shows it in the Tesla app).",
@@ -1181,6 +1182,15 @@
     },
     "off_grid_daily_limit": {
       "message": "The off-grid time for curtailment allowed today ({minutes} min) is used up."
+    },
+    "dispatch_reserve_unknown": {
+      "message": "The backup reserve hasn't been read from the gateway, so the discharge can't stop at it. Try again once the gateway answers, or set min_soc."
+    },
+    "off_grid_reserve_unknown": {
+      "message": "The backup reserve hasn't been read from the gateway, so the off-grid run can't reconnect at it. Try again once the gateway answers, or set min_soc."
+    },
+    "off_grid_battery_level_unknown": {
+      "message": "The battery level hasn't been read from the gateway recently, so the reconnect level can't be checked. Try again once the gateway answers."
     }
   },
   "services": {
@@ -1582,7 +1592,7 @@
     },
     "tariff_write_mismatch": {
       "title": "Tesla stored a different tariff",
-      "description": "The tariff was sent through {backend}, but the rates Tesla returns differ from the ones sent. Check the tariff in the Tesla app; this notice clears once Tesla shows the rates sent."
+      "description": "The tariff was sent through {backend}, but the rates Tesla returns, or the times they apply, differ from the ones sent. Check the tariff in the Tesla app; this notice clears once Tesla shows the tariff sent."
     },
     "battery_commands_not_granted": {
       "title": "Powerwall firmware refuses battery commands",
@@ -1615,6 +1625,14 @@
     "wrong_gateway": {
       "title": "A different Powerwall answers at {name}'s address",
       "description": "The gateway at the address set for {name} is another Powerwall (its ID doesn't match), for example after the router gave the address to another device. Nothing is read from it or sent to it. Set the right address under **Reconfigure** (a fixed address or DHCP reservation for the gateway prevents this). This notice goes away once {name}'s own gateway answers there again."
+    },
+    "mqtt_battery_secret": {
+      "title": "MQTT battery commands need a secret",
+      "description": "Battery control commands over MQTT are on for {name}, but no command secret is set, so they are refused (`secret_required`): anyone who could publish to the broker could drain or charge the battery. Set a command secret in the integration's options (**Configure → MQTT**) and sign commands with it (see the integration's MQTT documentation), or turn battery control commands off. Setting commands still work."
+    },
+    "gateway_address_changed": {
+      "title": "{name}'s gateway may have a new address",
+      "description": "A device with the network (MAC) address of {name}'s gateway appeared at a new IP address, but it couldn't show it's this gateway: it doesn't present the certificate the gateway had at its address, or none was recorded yet. So the address wasn't changed and the gateway's password wasn't sent there. If the gateway did move, set its new address under **Reconfigure** (a fixed address or DHCP reservation for the gateway prevents this). This notice goes away once {name}'s gateway answers at its address again."
     }
   },
   "selector": {
@@ -1785,7 +1803,8 @@
         "completed": "time up",
         "min_soc": "battery at the reconnect level",
         "requested": "reconnect requested",
-        "reconnected_elsewhere": "reconnected elsewhere"
+        "reconnected_elsewhere": "reconnected elsewhere",
+        "no_reading": "no recent battery reading"
       }
     },
     "site_limit_direction": {

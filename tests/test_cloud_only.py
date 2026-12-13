@@ -20,7 +20,7 @@ from custom_components.tesla_tedapi import tesla_cloud
 from custom_components.tesla_tedapi.const import DOMAIN
 from custom_components.tesla_tedapi.diagnostics import async_get_config_entry_diagnostics
 
-from .conftest import DIN, TESLEMETRY, FakePowerwall, cloud
+from .conftest import CERT, DIN, TESLEMETRY, FakePowerwall, cloud
 from .test_fleet import _setup as _setup_fleet
 from .test_storm import ACCOUNT, V1R, WIFI, _eid, _refresh, _setup
 
@@ -275,8 +275,9 @@ async def test_reconfigure_stops_using_the_local_connection(hass: HomeAssistant,
             "host": "192.168.1.50", "gw_pwd": "ABCDE12345", "cloud_only": True})
         assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
         await hass.async_block_till_done()
-    # Nothing is forgotten: Reconfigure brings the local connection back.
-    assert entry.data == {**V1R, **ACCOUNT, "connection_mode": "cloud"}
+    # Nothing is forgotten: Reconfigure brings the local connection back
+    # (with the gateway certificate recorded while it ran on it).
+    assert entry.data == {**V1R, **ACCOUNT, "connection_mode": "cloud", "gateway_cert": CERT}
     coordinator = entry.runtime_data.coordinator
     assert coordinator.cloud_only and coordinator.data["readings_source"] == "cloud"
     assert {key: _eid(hass, "sensor", key) for key in entity_ids} == entity_ids

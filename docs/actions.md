@@ -51,7 +51,7 @@ Hold the battery at a fixed power for a set time.
 |---|---|---|
 | `power_watts` | Yes | **+** discharge, **−** charge, `0` holds the battery idle. Up to ±30,000 W, and no more than **Largest dispatch power** in the options. The Powerwall refuses more than it can deliver (one Powerwall 3: 10,000 W). |
 | `duration_seconds` | Yes | 1 s to 24 h. |
-| `min_soc` | No | End a discharge when **Battery level** falls to this. Default: the backup reserve (option **Discharges stop at the backup reserve**). |
+| `min_soc` | No | End a discharge when **Battery level** falls to this. Default: the backup reserve (option **Discharges stop at the backup reserve**); while the reserve hasn't been read, a discharge without `min_soc` is refused. |
 | `max_soc` | No | End a charge when **Battery level** reaches this. |
 | `config_entry_id` | No | Only with several Powerwalls. |
 
@@ -92,7 +92,7 @@ Run the battery one way only, at the power the readings call for. Made for Predb
 | `direction` | Yes | `charge_only` or `discharge_only`. |
 | `duration_seconds` | Yes | 1 s to 24 h. |
 | `max_power_watts` | No | The most the battery charges or discharges. Default and limit: **Largest dispatch power**. |
-| `min_soc` | No | With `discharge_only`: hold the battery once **Battery level** falls to this. Default: the backup reserve (option **Discharges stop at the backup reserve**). |
+| `min_soc` | No | With `discharge_only`: hold the battery once **Battery level** falls to this. Default: the backup reserve (option **Discharges stop at the backup reserve**); while the reserve hasn't been read, `discharge_only` without `min_soc` is refused. |
 | `max_soc` | No | With `charge_only`: hold the battery once **Battery level** reaches this. |
 | `config_entry_id` | No | Only with several Powerwalls. |
 
@@ -200,7 +200,7 @@ The same command as *Go off-grid* in the Tesla app: the Powerwall opens its grid
 |---|---|---|
 | `confirm` | Yes | Must be `true`. |
 | `duration_minutes` | No | 1–1440 (24 hours). Reconnect after this long. |
-| `min_soc` | No | Reconnect when **Battery level** falls to this. Default: the backup reserve. |
+| `min_soc` | No | Reconnect when **Battery level** falls to this. Default: the backup reserve; while the reserve hasn't been read, a run without `min_soc` is refused. |
 | `curtailment` | No | `true`: a last-resort way to limit solar on the Powerwall's own inputs, which off-grid only produce what the house and battery take. Such a run reconnects at 40 % (or the backup reserve, if higher) unless `min_soc` is given, at midnight, and once the daily limit is used up. Try Grid export *never* first; see [Safety](safety.md#going-off-grid). |
 | `daily_limit_minutes` | No | With `curtailment`: off-grid time for curtailment allowed per day, 1–1440. Default 360 (6 hours). |
 | `config_entry_id` | No | Only with several Powerwalls. |

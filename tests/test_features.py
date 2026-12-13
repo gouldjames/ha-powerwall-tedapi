@@ -319,6 +319,28 @@ async def test_dispatch_floor_and_cap(hass: HomeAssistant, fake_powerwall) -> No
             DOMAIN, "dispatch_battery_power", {"power_watts": 6000, "duration_seconds": 600}, blocking=True)
 
 
+@pytest.mark.parametrize("reserve", [None, "unknown", True])
+async def test_dispatch_floor_needs_a_known_reserve(hass: HomeAssistant, fake_powerwall, reserve) -> None:
+    """A discharge with the reserve floor on is refused, not run without a
+    floor, while the reserve isn't known; with its own min_soc, or as a
+    charge, it runs."""
+    entry = await _setup(hass, V1R, {"dispatch_max_watts": 5000})
+    entry.runtime_data.coordinator.data["reserve"] = reserve
+    for service, data in (("dispatch_battery_power", {"power_watts": 2000}),
+                          ("freeze_battery", {"direction": "discharge_only"})):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(DOMAIN, service, {"duration_seconds": 600, **data}, blocking=True)
+        assert err.value.translation_key == "dispatch_reserve_unknown"
+    resp = await hass.services.async_call(
+        DOMAIN, "dispatch_battery_power", {"power_watts": 2000, "duration_seconds": 600, "min_soc": 30},
+        blocking=True, return_response=True)
+    assert resp["min_soc"] == 30
+    resp = await hass.services.async_call(
+        DOMAIN, "dispatch_battery_power", {"power_watts": -2000, "duration_seconds": 600},
+        blocking=True, return_response=True)
+    assert resp["min_soc"] is None
+
+
 async def test_alerts_survive_restart(hass: HomeAssistant, fake_powerwall) -> None:
     fake_powerwall.alert_list = ["SystemConnectedToGrid", "PVInverterComms"]
     entry = await _setup(hass, V1R)
