@@ -4,7 +4,7 @@
 [![Validate](https://github.com/gouldjames/ha-powerwall-tedapi-fork/actions/workflows/validate.yml/badge.svg)](https://github.com/gouldjames/ha-powerwall-tedapi-fork/actions/workflows/validate.yml)
 [![Tests](https://github.com/gouldjames/ha-powerwall-tedapi-fork/actions/workflows/tests.yml/badge.svg)](https://github.com/gouldjames/ha-powerwall-tedapi-fork/actions/workflows/tests.yml)
 
-> **This is a fork of [cnapagoda/ha-powerwall-tedapi](https://github.com/cnapagoda/ha-powerwall-tedapi)** with safety and security fixes: battery floors that fail closed, safer off-grid runs, signed MQTT commands, a gateway address followed only with its certificate, and tariff checks that compare times too. See the [changelog](CHANGELOG.md) for 2.9.2, including what changes when you upgrade. Report problems with this version [here](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues), not upstream.
+> **This is a fork of [cnapagoda/ha-powerwall-tedapi](https://github.com/cnapagoda/ha-powerwall-tedapi)** with safety and security fixes: battery floors that fail closed, safer off-grid runs, signed MQTT commands, a gateway address followed only with its certificate, and tariff checks that compare times too. See the [changelog](CHANGELOG.md) for 2.10.1, including what changes when you upgrade. Report problems with this version [here](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues), not upstream.
 
 Local monitoring and control of a Tesla Powerwall from Home Assistant, through the gateway's own interface (TEDAPI). Built on [aiopytedapi](https://pypi.org/project/aiopytedapi/). Works with the **Powerwall 3**, and with Powerwall 2 / Powerwall+ where the firmware supports it.
 
