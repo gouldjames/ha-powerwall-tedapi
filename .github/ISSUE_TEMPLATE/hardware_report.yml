@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Reports from Powerwall 2, Powerwall+, expansion packs, several Powerwalls and new firmware are especially useful. They go into [Compatibility](https://github.com/cnapagoda/ha-powerwall-tedapi/blob/main/docs/compatibility.md).
+        Reports from Powerwall 2, Powerwall+, expansion packs, several Powerwalls and new firmware are especially useful. They go into [Compatibility](https://github.com/gouldjames/ha-powerwall-tedapi-fork/blob/main/docs/compatibility.md).
 
-        Only test what you're comfortable with. For dispatch or going off-grid, use short durations and a battery level limit, and read [Safety](https://github.com/cnapagoda/ha-powerwall-tedapi/blob/main/docs/safety.md) first.
+        Only test what you're comfortable with. For dispatch or going off-grid, use short durations and a battery level limit, and read [Safety](https://github.com/gouldjames/ha-powerwall-tedapi-fork/blob/main/docs/safety.md) first.
   - type: dropdown
     id: model
     attributes:

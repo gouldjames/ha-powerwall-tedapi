@@ -17,9 +17,9 @@ You need:
 1. In Home Assistant open **HACS**, search for **Tesla Powerwall TEDAPI**, open it and select **Download**.
 2. **Restart Home Assistant.**
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=cnapagoda&repository=ha-powerwall-tedapi&category=integration)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gouldjames&repository=ha-powerwall-tedapi-fork&category=integration)
 
-It's in the HACS default store, so you don't need to add a custom repository.
+Add it to HACS as a custom repository first: **HACS → ⋮ → Custom repositories**, `https://github.com/gouldjames/ha-powerwall-tedapi-fork`, type **Integration** (the button below does this). If you installed the upstream version from the HACS default store, remove it in HACS first; its setup stays in Home Assistant.
 
 Without HACS: download the latest release, copy `custom_components/tesla_tedapi` into your `config/custom_components/` folder, and restart.
 

@@ -150,7 +150,7 @@ RETRY = "retry"
 START_OVER = "start_over"
 # Placeholders for links (translations can't hold URLs themselves).
 LINKS = {
-    "docs_url": "https://github.com/cnapagoda/ha-powerwall-tedapi/blob/main/docs/setup.md"
+    "docs_url": "https://github.com/gouldjames/ha-powerwall-tedapi-fork/blob/main/docs/setup.md"
                 "#registering-with-the-fleet-api-developers",
     "console_url": "https://teslemetry.com/console",
 }

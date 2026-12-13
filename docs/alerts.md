@@ -121,7 +121,7 @@ Descriptions come from the code names and from how the alerts behave on real sys
 
 ## Help improve the list
 
-If you see a code that the integration describes wrongly or doesn't know, please [open an issue](https://github.com/cnapagoda/ha-powerwall-tedapi/issues/new/choose) with:
+If you see a code that the integration describes wrongly or doesn't know, please [open an issue](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues/new/choose) with:
 
 - the code (from the **Alerts** sensor's `alerts` attribute),
 - what the Powerwall was doing at the time (charging, a restart, an outage, a firmware update), and
