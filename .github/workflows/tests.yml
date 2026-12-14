@@ -3,6 +3,8 @@ name: Tests
 on:
   push:
   pull_request:
+  # Also run by release.yml on the tagged commit before a release is published.
+  workflow_call:
 
 permissions:
   contents: read

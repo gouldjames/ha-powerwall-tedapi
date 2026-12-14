@@ -1,37 +1,231 @@
 name: Release
 
-on:
-  release:
-    types: [published]
+# Publishes a release when a version tag is pushed: `git tag -a vX.Y.Z` on main, then `git push origin vX.Y.Z`.
+# CONTRIBUTING.md ("Releasing") has the steps. Nothing is published until every check has passed:
+#
+# - check: the tag is annotated, is on main and equals the manifest's version; CHANGELOG.md's top heading is that
+#   version and its section isn't empty; the zip holds manifest.json at its top with that version and no key or
+#   token file. On a pull request the same job checks that the manifest and CHANGELOG.md agree and builds the zip,
+#   so a broken version bump is caught before it merges.
+# - tests and validate: the Tests and Validate workflows, run on the tagged commit (tags only: pull requests run
+#   them on their own).
+# - publish (tags only): an attestation of where the zip was built, then the release, created as a draft, given
+#   the zip, its SHA-256 and the CHANGELOG section as notes, and only then published. HACS installs the zip
+#   (hacs.json: zip_release), so it never sees a release without it. A tag that already has a release or a draft
+#   fails instead of replacing its files. This job runs no code from the repository.
+#
+# Third-party actions are pinned to a commit.
 
-permissions:
-  contents: write
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  check-version:
+  check:
+    name: Check and build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v5
-      - name: Manifest version matches the tag
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          version=$(python3 -c "import json;print(json.load(open('custom_components/tesla_tedapi/manifest.json'))['version'])")
-          echo "tag=$tag manifest=$version"
-          test "$tag" = "$version"
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-  zip:
-    # HACS installs this zip (hacs.json: zip_release), so GitHub counts the
-    # downloads. The integration's files sit at the top of the zip.
-    needs: check-version
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Build tesla_tedapi.zip
-        run: |
-          cd custom_components/tesla_tedapi
-          zip -r -X "$GITHUB_WORKSPACE/tesla_tedapi.zip" . -x '*__pycache__*' '*.pyc'
-          unzip -l "$GITHUB_WORKSPACE/tesla_tedapi.zip" | grep -q ' manifest.json$'
-      - name: Attach it to the release
+      - name: Check the version
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" tesla_tedapi.zip --clobber --repo "$GITHUB_REPOSITORY"
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import json; print(json.load(open('custom_components/tesla_tedapi/manifest.json'))['version'])")
+          echo "Manifest version: $version"
+          # X.Y.Z, or X.Y.Z-alpha.N, -beta.N or -rc.N for a pre-release. Not X.Y.Z-N: SemVer reads that as a
+          # pre-release too, older than X.Y.Z.
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$' <<<"$version"; then
+            echo "::error::manifest.json version $version is not X.Y.Z, or X.Y.Z-alpha.N, -beta.N or -rc.N."
+            exit 1
+          fi
+          top=$(grep -m1 '^## ' CHANGELOG.md | sed 's/^## //')
+          if [ "$top" != "$version" ]; then
+            echo "::error::CHANGELOG.md's top heading is \"$top\", but manifest.json says $version. They change together."
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then prerelease=true; else prerelease=false; fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          if [ "$REF_TYPE" != tag ]; then
+            exit 0
+          fi
+          tag=${REF#refs/tags/}
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Tag $tag doesn't match manifest.json's version $version: tag v$version."
+            exit 1
+          fi
+          type=$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.type)
+          if [ "$type" != tag ]; then
+            echo "::error::$tag is a lightweight tag. Delete it and push an annotated one: git tag -a $tag -m \"$version\"."
+            exit 1
+          fi
+          commit=$(git rev-parse "$REF^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$tag points at $commit, which is not on main. Releases are tagged on main."
+            exit 1
+          fi
+          echo "$tag is annotated, on main ($commit) and matches the manifest."
+
+      - name: Write the release notes
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 - <<'EOF'
+          import os
+          import re
+          import sys
+
+          repo, version = os.environ["REPO"], os.environ["VERSION"]
+          ref = os.environ["REF_NAME"] if os.environ["REF_TYPE"] == "tag" else "main"
+          section, found = [], False
+          for line in open("CHANGELOG.md", encoding="utf-8").read().splitlines():
+              if line.startswith("## "):
+                  if found:
+                      break
+                  found = line[3:].strip() == version
+                  continue
+              if found:
+                  section.append(line)
+          notes = "\n".join(section).strip()
+          if not notes:
+              print(f"::error::CHANGELOG.md has no text under ## {version}.")
+              sys.exit(1)
+          # A link relative to the repository would resolve against the release page: point it at the tag.
+          notes = re.sub(r"\]\((?!https?://|#|mailto:)([^)]+)\)",
+                         lambda m: f"](https://github.com/{repo}/blob/{ref}/{m.group(1)})", notes)
+          with open("dist/notes.md", "w", encoding="utf-8") as f:
+              f.write(notes + "\n")
+          EOF
+          cat dist/notes.md
+
+      - name: Build tesla_tedapi.zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # The integration's files at the top of the zip, as HACS expects (hacs.json: zip_release).
+          (cd custom_components/tesla_tedapi && zip -r -X "$GITHUB_WORKSPACE/dist/tesla_tedapi.zip" . -x '*__pycache__*' '*.pyc')
+          zipped=$(unzip -p dist/tesla_tedapi.zip manifest.json | python3 -c "import json, sys; print(json.load(sys.stdin)['version'])")
+          if [ "$zipped" != "$VERSION" ]; then
+            echo "::error::The zip's manifest.json says $zipped, not $VERSION."
+            exit 1
+          fi
+          # Never ship a key or a Tesla token (SECURITY.md).
+          if unzip -Z1 dist/tesla_tedapi.zip | grep -Ei '\.(pem|der|key)$|pypowerwall|__pycache__'; then
+            echo "::error::The zip holds a file that must not ship (listed above)."
+            exit 1
+          fi
+          (cd dist && sha256sum tesla_tedapi.zip > tesla_tedapi.zip.sha256)
+          unzip -l dist/tesla_tedapi.zip
+          cat dist/tesla_tedapi.zip.sha256
+
+      - name: Keep the files for the publish job
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  tests:
+    name: Tests
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tests.yml
+
+  validate:
+    name: Validate
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validate.yml
+
+  publish:
+    name: Publish
+    needs: [check, tests, validate]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Create the release and attach its files
+      id-token: write # Sign the attestation
+      attestations: write # Store the attestation
+    steps:
+      - name: Get the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+
+      - name: Check the checksum
+        working-directory: dist
+        run: sha256sum -c tesla_tedapi.zip.sha256
+
+      - name: Attest where the zip was built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/tesla_tedapi.zip
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          existing=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id')
+          if [ -n "$existing" ]; then
+            echo "::error::$TAG already has a release or a draft. A published release is never replaced; delete a leftover draft and re-run."
+            exit 1
+          fi
+          {
+            echo
+            echo "---"
+            echo
+            echo "**Install:** HACS → ⋮ → Custom repositories → \`https://github.com/$REPO\`, type Integration; then download **Tesla Powerwall TEDAPI** and restart Home Assistant."
+            echo
+            echo "**Verify the download:** SHA-256 \`$(cut -d' ' -f1 dist/tesla_tedapi.zip.sha256)\`, or \`gh attestation verify tesla_tedapi.zip --repo $REPO\`."
+          } >> dist/notes.md
+
+          flags=(--draft --verify-tag --title "$TAG" --notes-file dist/notes.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --repo "$REPO" "${flags[@]}" dist/tesla_tedapi.zip dist/tesla_tedapi.zip.sha256
+
+          id=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG and .draft) | .id')
+          assets=$(gh api "repos/$REPO/releases/$id/assets" --jq '[.[].name] | sort | join(" ")')
+          if [ "$assets" != "tesla_tedapi.zip tesla_tedapi.zip.sha256" ]; then
+            echo "::error::The draft has \"$assets\", not the zip and its checksum. It stays a draft."
+            exit 1
+          fi
+          # Latest by version (legacy), so a fix for an older line doesn't take Latest; never for a pre-release.
+          if [ "$PRERELEASE" = true ]; then latest=false; else latest=legacy; fi
+          gh api -X PATCH "repos/$REPO/releases/$id" -F draft=false -f make_latest="$latest" --jq '"Published \(.html_url)"'
