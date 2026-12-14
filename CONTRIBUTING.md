@@ -45,7 +45,7 @@ Reports from hardware other than a single Powerwall 3 are especially useful: Pow
 - Try changes on your own system only, and only commands you understand.
 - Start read-only. For dispatch or go off-grid, use short durations, a battery level limit, and stay near the Powerwall.
 - Include the firmware version and the integration's diagnostics in your report, and check them for anything private first.
-- Use the [hardware report](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues/new?template=hardware_report.yml) form: reports feed [Compatibility](docs/compatibility.md).
+- Use the [hardware report](https://github.com/gouldjames/ha-powerwall-tedapi/issues/new?template=hardware_report.yml) form: reports feed [Compatibility](docs/compatibility.md).
 
 ## Documentation
 

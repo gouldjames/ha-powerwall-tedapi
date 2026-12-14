@@ -141,6 +141,6 @@ The integration's card can also show **Reauthenticate**: the gateway keeps refus
    ```
 
 3. Reproduce the problem, then **Disable debug logging** (the log downloads automatically) or copy the relevant lines.
-4. [Open an issue](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues/new/choose) with the versions (integration, Home Assistant, Powerwall model and firmware), your connection type, the diagnostics and the log.
+4. [Open an issue](https://github.com/gouldjames/ha-powerwall-tedapi/issues/new/choose) with the versions (integration, Home Assistant, Powerwall model and firmware), your connection type, the diagnostics and the log.
 
 **Never post** the key (`tedapi_rsa_private.pem`), Tesla tokens (`.pypowerwall.auth`) or the gateway password. Diagnostics are redacted; logs aren't fully, so check them for serial numbers and addresses first.

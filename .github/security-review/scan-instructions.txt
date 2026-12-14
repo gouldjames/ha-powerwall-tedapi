@@ -1,4 +1,4 @@
-What the security review looks for in ha-powerwall-tedapi-fork, and what it leaves out. `.github/workflows/security.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. How to audit comes from Cloudflare's security-audit skill; this file says what is particular to this repository.
+What the security review looks for in gouldjames/ha-powerwall-tedapi, and what it leaves out. `.github/workflows/security.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. How to audit comes from Cloudflare's security-audit skill; this file says what is particular to this repository.
 
 # The repository
 

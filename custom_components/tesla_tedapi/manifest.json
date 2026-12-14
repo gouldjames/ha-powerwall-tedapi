@@ -31,10 +31,10 @@
       "hostname": "1707000-*"
     }
   ],
-  "documentation": "https://github.com/gouldjames/ha-powerwall-tedapi-fork",
+  "documentation": "https://github.com/gouldjames/ha-powerwall-tedapi",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues",
+  "issue_tracker": "https://github.com/gouldjames/ha-powerwall-tedapi/issues",
   "loggers": [
     "aiopytedapi"
   ],

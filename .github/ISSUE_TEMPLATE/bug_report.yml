@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please check [Troubleshooting](https://github.com/gouldjames/ha-powerwall-tedapi-fork/blob/main/docs/troubleshooting.md) and the [FAQ](https://github.com/gouldjames/ha-powerwall-tedapi-fork/blob/main/docs/faq.md) first.
+        Thanks for reporting. Please check [Troubleshooting](https://github.com/gouldjames/ha-powerwall-tedapi/blob/main/docs/troubleshooting.md) and the [FAQ](https://github.com/gouldjames/ha-powerwall-tedapi/blob/main/docs/faq.md) first.
 
         **Never post** the key (`tedapi_rsa_private.pem`), Tesla tokens (`.pypowerwall.auth`) or the gateway password.
   - type: input
