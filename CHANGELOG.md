@@ -11,6 +11,7 @@
 - Tesla tariff: a write is confirmed only when Tesla shows the same rates **at the same times**. Before, only the rates were compared, so a tariff Tesla stored with periods at other hours (or days, or season dates) was reported as confirmed, and `only_if_changed` skipped a change of times only. How Tesla lays out the times (ranges split or reordered, zero fields left out) doesn't count as a change.
 - Tesla tariff: with `only_if_changed`, rates Tesla never showed (the **Tesla stored a different tariff** repair) are sent again on the next call, not skipped as already sent.
 - A change made through the cloud backup is checked only against a full reading. With fast power polling, a power-only reading carried the setting from before the change and could raise the mismatch repair for a change Tesla had applied.
+- Releases are published by a workflow from an annotated tag on `main`, only after the tests, hassfest and HACS validation pass, and stay a draft until the zip is attached. Each one carries `tesla_tedapi.zip.sha256` and a build provenance attestation: [how to check a download](SECURITY.md#verifying-a-download).
 
 ## 2.10.0
 

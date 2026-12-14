@@ -38,6 +38,24 @@ The tests use a fake gateway and cloud (`tests/conftest.py`); they never talk to
 - Open pull requests against a feature branch (for example `feature/2.4.1`), not `main`. Releases are merged to `main` after a soak test.
 - Write commit messages as plain sentences: a short summary line, then what changed and why. No generated footers or attribution lines.
 
+## Releasing
+
+Releases are made from `main` by pushing a version tag. [`release.yml`](.github/workflows/release.yml) does the rest; don't create releases or tags in GitHub's web page.
+
+1. In a pull request, set `version` in `custom_components/tesla_tedapi/manifest.json` and make `CHANGELOG.md`'s top heading the same version, with the changes under it. The Release check on every pull request fails if the two differ. Use `X.Y.Z`, or `X.Y.Z-beta.N` (or `-alpha.N`, `-rc.N`) for a pre-release, which HACS offers only to users who turn on beta versions.
+2. Merge it to `main`.
+3. Tag the merge commit with an annotated tag and push it:
+
+   ```bash
+   git switch main && git pull
+   git tag -a v2.10.1 -m "2.10.1"
+   git push origin v2.10.1
+   ```
+
+4. The workflow checks that the tag is annotated, is on `main` and matches the manifest, runs the tests, hassfest and HACS validation, and builds `tesla_tedapi.zip` with a SHA-256 checksum and a build provenance attestation. It then publishes the release with the `CHANGELOG.md` section as its notes. The release stays a draft until both files are attached, so HACS never sees a release without its zip.
+
+A published release and its tag are never changed or deleted: users' installs refer to them. To fix a release, publish the next version.
+
 ## Testing on real hardware
 
 Reports from hardware other than a single Powerwall 3 are especially useful: Powerwall 2, Powerwall+, several Powerwalls, other regions and firmware versions.
