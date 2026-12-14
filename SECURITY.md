@@ -30,11 +30,26 @@ All of these are included in Home Assistant backups. Keep your backups private.
 
 ## Verifying a download
 
-Each release from 2.10.1 on carries `tesla_tedapi.zip`, which HACS installs, and `tesla_tedapi.zip.sha256`. Both are built by this repository's Release workflow from the tagged commit, which also records a signed attestation of where the zip was built. To check a zip you downloaded (use the release's own tag in `--source-ref`):
+Each release from 2.10.1 on carries `tesla_tedapi.zip`, which HACS installs, and `tesla_tedapi.zip.sha256`. Both are built by this repository's Release workflow from the tagged commit, which also records a signed attestation of where the zip was built. The examples use 2.10.1: for another release, change every 2.10.1 in them.
 
-```bash
-sha256sum -c tesla_tedapi.zip.sha256
-gh attestation verify tesla_tedapi.zip --repo gouldjames/ha-powerwall-tedapi \
-  --signer-workflow gouldjames/ha-powerwall-tedapi/.github/workflows/release.yml \
-  --source-ref refs/tags/v2.10.1
-```
+1. Download both files from the release into an empty folder. They are release files, not part of a clone, so `git pull` doesn't fetch them. Use the release page, or the [GitHub CLI](https://cli.github.com/):
+
+   ```bash
+   gh release download v2.10.1 --repo gouldjames/ha-powerwall-tedapi --pattern 'tesla_tedapi.zip*' --dir tedapi-v2.10.1
+   cd tedapi-v2.10.1
+   ```
+
+2. Check the checksum. It should print `tesla_tedapi.zip: OK`:
+
+   ```bash
+   sha256sum -c tesla_tedapi.zip.sha256          # Linux
+   shasum -a 256 -c tesla_tedapi.zip.sha256      # macOS
+   ```
+
+3. Check the attestation. It should pass and name `.github/workflows/release.yml@refs/tags/v2.10.1`:
+
+   ```bash
+   gh attestation verify tesla_tedapi.zip --repo gouldjames/ha-powerwall-tedapi \
+     --signer-workflow gouldjames/ha-powerwall-tedapi/.github/workflows/release.yml \
+     --source-ref refs/tags/v2.10.1
+   ```
