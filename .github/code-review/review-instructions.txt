@@ -1,4 +1,4 @@
-What the code review checks in ha-powerwall-tedapi-fork. `.github/workflows/claude-code-review.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. The workflow adds the checks every review makes (security, secrets and workflows) and the review method; this file says what is particular to this repository.
+What the code review checks in gouldjames/ha-powerwall-tedapi. `.github/workflows/claude-code-review.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. The workflow adds the checks every review makes (security, secrets and workflows) and the review method; this file says what is particular to this repository.
 
 # The repository
 

@@ -1,6 +1,6 @@
 # Compatibility
 
-This integration uses interfaces Tesla doesn't document, so what works depends on the model and firmware. This page lists what is known. **It grows with your reports:** if you run the integration on hardware or firmware not listed here, please send a [hardware report](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues/new?template=hardware_report.yml).
+This integration uses interfaces Tesla doesn't document, so what works depends on the model and firmware. This page lists what is known. **It grows with your reports:** if you run the integration on hardware or firmware not listed here, please send a [hardware report](https://github.com/gouldjames/ha-powerwall-tedapi/issues/new?template=hardware_report.yml).
 
 ## Models
 
@@ -91,4 +91,4 @@ Tesla updates firmware on its own schedule. When the gateway reports a new versi
 | 26.34.1 | Powerwall 3 | ✅ Works (key registration verified through the Tesla cloud) | Maintainer |
 | 26.x | Powerwall 3 | ✅ Works; drops export and grid charging settings about hourly ([restored](dropped-settings.md)) | Maintainer |
 
-Add your firmware with a [hardware report](https://github.com/gouldjames/ha-powerwall-tedapi-fork/issues/new?template=hardware_report.yml).
+Add your firmware with a [hardware report](https://github.com/gouldjames/ha-powerwall-tedapi/issues/new?template=hardware_report.yml).

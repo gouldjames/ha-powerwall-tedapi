@@ -6,7 +6,7 @@ Security fixes go into the latest release. Please update before reporting.
 
 ## Reporting a vulnerability
 
-Report it privately through [GitHub security advisories](https://github.com/gouldjames/ha-powerwall-tedapi-fork/security/advisories/new). Please don't open a public issue.
+Report it privately through [GitHub security advisories](https://github.com/gouldjames/ha-powerwall-tedapi/security/advisories/new). Please don't open a public issue.
 
 Include what is affected, how to reproduce it, and the integration and Home Assistant versions. You'll get a reply as soon as possible.
 
