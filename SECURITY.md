@@ -30,9 +30,11 @@ All of these are included in Home Assistant backups. Keep your backups private.
 
 ## Verifying a download
 
-Each release from 2.10.1 on carries `tesla_tedapi.zip`, which HACS installs, and `tesla_tedapi.zip.sha256`. Both are built by this repository's Release workflow from the tagged commit, which also records a signed attestation of where the zip was built. To check a zip you downloaded:
+Each release from 2.10.1 on carries `tesla_tedapi.zip`, which HACS installs, and `tesla_tedapi.zip.sha256`. Both are built by this repository's Release workflow from the tagged commit, which also records a signed attestation of where the zip was built. To check a zip you downloaded (use the release's own tag in `--source-ref`):
 
 ```bash
 sha256sum -c tesla_tedapi.zip.sha256
-gh attestation verify tesla_tedapi.zip --repo gouldjames/ha-powerwall-tedapi
+gh attestation verify tesla_tedapi.zip --repo gouldjames/ha-powerwall-tedapi \
+  --signer-workflow gouldjames/ha-powerwall-tedapi/.github/workflows/release.yml \
+  --source-ref refs/tags/v2.10.1
 ```

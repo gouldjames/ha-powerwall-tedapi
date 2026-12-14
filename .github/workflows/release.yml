@@ -14,7 +14,9 @@ name: Release
 #   (hacs.json: zip_release), so it never sees a release without it. A tag that already has a release or a draft
 #   fails instead of replacing its files. This job runs no code from the repository.
 #
-# Third-party actions are pinned to a commit.
+# The files reach publish as an artifact, which any job in the run could replace: tests installs PyPI packages by
+# version range. So check also outputs their SHA-256, which no other job can change, and publish refuses files
+# that don't match it. Actions here and in the Tests and Validate workflows are pinned to a commit.
 
 on:
   push:
@@ -35,6 +37,8 @@ jobs:
       contents: read
     outputs:
       prerelease: ${{ steps.version.outputs.prerelease }}
+      zip_sha256: ${{ steps.build.outputs.zip_sha256 }}
+      notes_sha256: ${{ steps.build.outputs.notes_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,6 +130,7 @@ jobs:
           cat dist/notes.md
 
       - name: Build tesla_tedapi.zip
+        id: build
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -145,6 +150,9 @@ jobs:
           (cd dist && sha256sum tesla_tedapi.zip > tesla_tedapi.zip.sha256)
           unzip -l dist/tesla_tedapi.zip
           cat dist/tesla_tedapi.zip.sha256
+          # For publish to check the artifact against (see the header).
+          echo "zip_sha256=$(sha256sum dist/tesla_tedapi.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "notes_sha256=$(sha256sum dist/notes.md | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Keep the files for the publish job
         if: github.ref_type == 'tag'
@@ -185,9 +193,21 @@ jobs:
           name: release
           path: dist
 
-      - name: Check the checksum
+      - name: Check the files against the check job's hashes
         working-directory: dist
-        run: sha256sum -c tesla_tedapi.zip.sha256
+        env:
+          ZIP_SHA256: ${{ needs.check.outputs.zip_sha256 }}
+          NOTES_SHA256: ${{ needs.check.outputs.notes_sha256 }}
+        run: |
+          set -euo pipefail
+          # Not against the .sha256 file in the artifact: whoever could replace the zip could replace that too.
+          if [ -z "$ZIP_SHA256" ] || [ -z "$NOTES_SHA256" ]; then
+            echo "::error::The check job gave no hashes to check the files against."
+            exit 1
+          fi
+          printf '%s  %s\n' "$ZIP_SHA256" tesla_tedapi.zip "$NOTES_SHA256" notes.md | sha256sum -c -
+          # The checksum published with the release is the check job's, not the artifact's.
+          printf '%s  %s\n' "$ZIP_SHA256" tesla_tedapi.zip > tesla_tedapi.zip.sha256
 
       - name: Attest where the zip was built
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -213,7 +233,7 @@ jobs:
             echo
             echo "**Install:** HACS → ⋮ → Custom repositories → \`https://github.com/$REPO\`, type Integration; then download **Tesla Powerwall TEDAPI** and restart Home Assistant."
             echo
-            echo "**Verify the download:** SHA-256 \`$(cut -d' ' -f1 dist/tesla_tedapi.zip.sha256)\`, or \`gh attestation verify tesla_tedapi.zip --repo $REPO\`."
+            echo "**Verify the download:** SHA-256 \`$(cut -d' ' -f1 dist/tesla_tedapi.zip.sha256)\`, or \`gh attestation verify tesla_tedapi.zip --repo $REPO --signer-workflow $REPO/.github/workflows/release.yml --source-ref refs/tags/$TAG\`."
           } >> dist/notes.md
 
           flags=(--draft --verify-tag --title "$TAG" --notes-file dist/notes.md)
