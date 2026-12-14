@@ -11,7 +11,7 @@ A Home Assistant custom integration for the Tesla Powerwall, `tesla_tedapi`, ins
 - `mqtt_bridge.py`: optional. Publishes readings to Home Assistant's MQTT broker and, with commands on, runs commands received on `<base>/cmd/<action>` through the same code as the actions. With a command secret, commands must carry an HMAC-SHA256 signature over the topic, `ts` and body, are refused outside a 60-second window or when replayed, and battery commands need the secret.
 - `privacy.py` (`scrub()`, masking identifiers in log text and in `aiopytedapi`'s own log messages) and `diagnostics.py` (`TO_REDACT` and the value redaction).
 - `blueprints/` and `examples/`: automations and dashboards users import, which call the actions.
-- `.github/workflows/` (`tests.yml`, `validate.yml`, `release.yml`, `claude-code-review.yml`, `security.yml`) and `tests/`: pytest with `pytest-homeassistant-custom-component` and a fake gateway and cloud.
+- `.github/workflows/` (`tests.yml`, `validate.yml`, `release.yml`, `claude-code-review.yml`, `security.yml`, `claude.yml`) and `tests/`: pytest with `pytest-homeassistant-custom-component` and a fake gateway and cloud.
 
 Read first: `docs/safety.md`, `SECURITY.md`, `docs/mqtt.md`, then `dispatch.py`, `off_grid.py` and `mqtt_bridge.py`.
 
