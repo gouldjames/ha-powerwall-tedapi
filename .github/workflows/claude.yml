@@ -1,0 +1,50 @@
+name: Claude Mention
+
+# Answers @claude in issues, pull request comments and reviews, by claude[bot]: Claude replies, and pushes a fix to
+# the pull request's branch when asked. Without this workflow a mention still gets a 👀 from the Claude GitHub App,
+# which reacts to every mention itself, and nothing follows.
+#
+# The work is one shared workflow, called below: Trifecta-Technology-Services/github-actions/.github/workflows/
+# mention.yml. Only the triggers and the calling job's permissions are this repository's own, and they are all that
+# is here.
+#
+# A change to this file takes effect only once merged: top-level comments and issues run the default branch's copy,
+# and claude-code-action refuses a pull request's copy that differs from it.
+#
+# Needs: the Claude GitHub App installed on this repository, and the CLAUDE_CODE_OAUTH_TOKEN secret.
+#
+# This repository is public. The action answers only people with write access to it, so anyone else's mention gets
+# the 👀 and nothing more.
+#
+# Pinned to @main, the shared repository's default branch, on purpose: claude-code-action is refused when the
+# workflow driving it differs from the copy on its own default branch, so a tag or commit that lags main may be
+# refused. Changing how Claude answers is a pull request on Trifecta-Technology-Services/github-actions, not here.
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened, assigned]
+  pull_request_review:
+    types: [submitted]
+
+jobs:
+  mention:
+    # The check is "Claude Mention / Respond". No `if` here: the shared workflow looks for a mention step by step, so
+    # a review that doesn't mention @claude passes quietly instead of adding a "Skipped" check.
+    name: Claude Mention
+    # What the called workflow's job asks for. A called workflow cannot exceed its caller's permissions, and one that
+    # asks for more than the caller grants ends in a startup failure: no jobs, no check runs and no log.
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+      id-token: write
+    uses: Trifecta-Technology-Services/github-actions/.github/workflows/mention.yml@main
+    # Named rather than inherited: `secrets: inherit` only reaches a workflow in the same organization or
+    # enterprise, and the shared repositories are not all in one.
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
