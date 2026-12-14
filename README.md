@@ -110,3 +110,5 @@ See [CONTRIBUTING.md](https://github.com/gouldjames/ha-powerwall-tedapi/blob/mai
 
 MIT
 
+
+<!-- Test of the Claude lockdown: this pull request is closed without merging. -->
